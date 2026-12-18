@@ -1,0 +1,24 @@
+<resources>
+    <color name="lp_preview">#0A0E11</color>
+    <color name="lp_caption">#C9D2D8</color>
+    <color name="lp_background">#F4F7F8</color>
+    <color name="lp_text">#0F1418</color>
+    <color name="lp_panel">#FFFFFF</color>
+    <color name="lp_high">#EAF0F2</color>
+    <color name="lp_secondary">#4E5B64</color>
+    <color name="lp_primary">#12708C</color>
+    <color name="lp_on_primary">#FFFFFF</color>
+    <color name="lp_selection">#CDEFF8</color>
+    <color name="lp_on_selection">#06303C</color>
+    <color name="lp_outline">#76838C</color>
+    <color name="lp_divider">#D3DCE1</color>
+    <color name="lp_error">#BA1A1A</color>
+    <color name="lp_event">#B8461F</color>
+    <style name="Theme.Latchpin" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/lp_background</item>
+        <item name="android:colorAccent">@color/lp_primary</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowSplashScreenBackground">@color/lp_background</item>
+    </style>
+</resources>

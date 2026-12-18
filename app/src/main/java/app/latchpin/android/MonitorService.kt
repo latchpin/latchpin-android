@@ -1,0 +1,290 @@
+package app.latchpin.android
+
+import android.app.*
+import android.content.*
+import android.content.pm.ServiceInfo
+import android.hardware.SensorManager
+import android.os.*
+import java.util.UUID
+import androidx.lifecycle.LifecycleService
+
+private const val CHANNEL = "monitor"
+private const val NOTICE = 1
+
+fun Context.canNotify(): Boolean {
+    val manager = getSystemService(NotificationManager::class.java)!!
+    manager.createNotificationChannel(
+        NotificationChannel(CHANNEL, getString(R.string.lp_channel_name), NotificationManager.IMPORTANCE_LOW).apply {
+            description = getString(R.string.lp_channel_description)
+        }
+    )
+    return manager.areNotificationsEnabled() &&
+        manager.getNotificationChannel(CHANNEL).importance >= NotificationManager.IMPORTANCE_LOW
+}
+
+class MonitorService : LifecycleService() {
+    private val app get() = application as Latchpin
+    private val notifications by lazy { getSystemService(NotificationManager::class.java)!! }
+    private val timer = Handler(Looper.getMainLooper())
+    private val sensor by lazy { Accelerometer(getSystemService(SensorManager::class.java)!!, ::sample) }
+    private lateinit var policy: MotionPolicy
+    private var session: String? = null
+    private var lastValid = 0L
+    private var shown = ""
+    private var startedAt = 0L
+    private var powerReceiver: BroadcastReceiver? = null
+
+    private var inputs = Inputs()
+    private var sound: SoundMonitor? = null
+    private var camera: CameraSession? = null
+    internal var cameraProvider = { androidx.camera.lifecycle.ProcessCameraProvider.getInstance(this) }
+    private val nextEvent = mutableMapOf<Kind, Long>()
+
+    private val triggers = mutableMapOf<Kind, MediaTrigger>()
+    private var calibration = ""
+    private var beats = Heartbeats()
+    private var armedTime = 0L
+    private fun destinations() = app.alerts.routes.value.mapValues { it.value.revision }
+
+    private fun measurement(kind: Kind, value: Float, image: androidx.camera.core.ImageProxy? = null) {
+        // Power registration marks the end of the shared arming countdown.
+        val now = SystemClock.elapsedRealtime()
+        val trigger = triggers.getValue(kind)
+        if (powerReceiver == null) {
+            if (now in policy.armAt - 2000 until policy.armAt) trigger.add(value)
+            return
+        }
+        val threshold = trigger.threshold
+        if (value < threshold) return
+        if (now < (nextEvent[kind] ?: 0L)) return
+        nextEvent[kind] = now + 3000
+        val event = Entry(session!!, kind, delta = value, threshold = threshold)
+        val window = sound?.window
+        when {
+            image != null && app.alerts.wantsMedia(Source.CAMERA) ->
+                app.record(event, media = java.util.concurrent.CompletableFuture.completedFuture(snapshot(image)))
+            kind == Kind.AUDIO && window != null -> app.record(event, media = window.trigger())
+            else -> app.record(event)
+        }
+    }
+
+    private fun readSound(monitor: SoundMonitor) {
+        timer.postDelayed({
+            try {
+                val now = SystemClock.elapsedRealtime()
+                val level = monitor.read(now)
+                app.live.sound(now, level)
+                level?.let { measurement(Kind.AUDIO, it) }
+                readSound(monitor)
+            } catch (_: RuntimeException) {
+                finish("Microphone unavailable")
+            }
+        }, 100)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        super.onStartCommand(intent, flags, startId)
+        if (intent?.action == STOP) {
+            finish()
+        } else if (intent?.action == START && session == null && !app.failed && canNotify()) {
+            try {
+                inputs = Inputs(Lens.valueOf(intent.getStringExtra("lens") ?: "OFF"),
+                    intent.getBooleanExtra("mic", false))
+                if (inputs.missing(this).isNotEmpty()) {
+                    finish("Off · Selected permissions required")
+                    return START_NOT_STICKY
+                }
+                val margin = validMargin(intent.getIntExtra("margin", 5))
+                show("Arming in 5 s")
+                startedAt = System.currentTimeMillis()
+                val id = UUID.randomUUID().toString()
+                session = id
+                app.write { append(Entry(id, Kind.START)) }
+                policy = MotionPolicy(SystemClock.elapsedRealtime(), margin)
+                val cameraPercent = validCameraPercent(intent.getIntExtra(CAMERA_PERCENT_KEY, DEFAULT_CAMERA_PERCENT))
+                for (lens in inputs.lens.feeds) {
+                    triggers[lens.event] = CameraTrigger(lens.label, cameraPercent)
+                }
+                if (inputs.mic) triggers[Kind.AUDIO] = SoundBaseline(margin)
+                if (inputs.camera) {
+                    val monitor = CameraSession(inputs.lens, app.live,
+                        changed = ::measurement,
+                        unavailable = ::finish)
+                    camera = monitor
+                    monitor.start(this, cameraProvider())
+                }
+                if (inputs.mic) {
+                    val mic = SoundMonitor(if (app.alerts.wantsMedia(Source.SOUND)) AudioWindow() else null)
+                    sound = mic
+                    mic.start()
+                    readSound(mic)
+                }
+                if (sensor.start()) schedule(id) else finish("Accelerometer unavailable")
+            } catch (_: RuntimeException) {
+                finish("Unable to start monitoring. Check sensor and notification access.")
+            }
+        } else if (session == null) {
+            if (!app.failed) app.status.value = Status("Off · Enable monitoring notifications")
+            stopSelf()
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun sample(reading: Reading) {
+        val id = session ?: return
+        // Do not accept late calibration samples or hits before all inputs pass validation.
+        if ((reading.ms >= policy.armAt) != (powerReceiver != null)) return
+        if (reading.magnitude.isFinite() && reading.magnitude > 0) lastValid = reading.ms
+        val motion = policy.accept(reading) ?: return
+        val time = System.currentTimeMillis() - (SystemClock.elapsedRealtime() - reading.ms)
+        app.record(Entry(id, Kind.MOTION, time, motion.delta, motion.threshold))
+    }
+
+    private fun listenForPower(id: String) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (powerReceiver !== this) return
+                val kind = when (intent.action) {
+                    Intent.ACTION_POWER_CONNECTED -> Kind.POWER_CONNECTED
+                    Intent.ACTION_POWER_DISCONNECTED -> Kind.POWER_DISCONNECTED
+                    else -> return
+                }
+                val percent = context.getSystemService(BatteryManager::class.java)!!
+                    .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 }
+                val entry = Entry(id, kind, batteryPercent = percent)
+                app.record(entry)
+            }
+        }
+        val filter = IntentFilter(Intent.ACTION_POWER_CONNECTED).apply {
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
+        }
+        registerReceiver(receiver, filter, RECEIVER_NOT_EXPORTED)
+        powerReceiver = receiver
+    }
+
+    private fun schedule(id: String) {
+        timer.postDelayed({
+            val now = SystemClock.elapsedRealtime()
+            val remaining = policy.armAt - now
+            val missing = camera?.missing(now)
+            when {
+                !canNotify() || notifications.activeNotifications.none { it.id == NOTICE } ->
+                    finish("Monitoring notification unavailable")
+                inputs.missing(this).isNotEmpty() -> finish("Sensor permission revoked")
+                remaining <= 0 && missing != null -> finish("No camera signal · ${missing.label}. Check camera access.")
+                remaining <= 0 && sound?.stale(now) == true -> finish("No microphone signal. Check microphone access.")
+                remaining <= 0 && (!policy.calibrated || now - lastValid > 5_000) ->
+                    finish("No usable readings. Check Sensors access.")
+                else -> {
+                    if (remaining <= 0 && powerReceiver == null) {
+                        for (trigger in triggers.values) {
+                            trigger.error?.let {
+                                finish(it)
+                                return@postDelayed
+                            }
+                        }
+                        calibration = buildString {
+                            appendLine("Motion / sound margin · +${policy.margin}%")
+                            append(policy.summary)
+                            for (trigger in triggers.values) append("\n${trigger.summary}")
+                            append("\nPower · plug or unplug")
+                        }
+                        listenForPower(id)
+                        armedTime = now
+                        beats = Heartbeats()
+                        app.alerts.activeSession = id
+                        val routes = destinations()
+                        if (routes.isNotEmpty()) app.record(Entry(id, Kind.ARMED), routes)
+                    } else if (remaining <= 0) {
+                        val due = beats.due(now - armedTime, app.alerts.routes.value)
+                        if (due.isNotEmpty()) app.record(Entry(id, Kind.HEARTBEAT), due)
+                    }
+                    show(if (remaining > 0) "Arming in ${(remaining + 999) / 1000} s" else "Monitoring")
+                    schedule(id)
+                }
+            }
+        }, 1000)
+    }
+
+    @android.annotation.SuppressLint("MissingPermission") // canNotify() gates every post and checks channel visibility.
+    private fun show(text: String) {
+        if (shown == text) return
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE)
+        val stop = PendingIntent.getService(this, 0, Intent(this, MonitorService::class.java)
+            .setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
+        val monitoring = text == "Monitoring"
+        val sharing = (inputs.camera && app.alerts.wantsMedia(Source.CAMERA)) ||
+            (inputs.mic && app.alerts.wantsMedia(Source.SOUND))
+        val label = if (sharing) "${inputs.label} · attachments enabled" else inputs.label
+        val notice = Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_latchpin)
+            .setColor(getColor(R.color.ic_launcher_foreground))
+            .setContentTitle(if (monitoring) getString(R.string.lp_notif_title) else getString(R.string.lp_countdown_title, label))
+            .setContentText(if (monitoring) getString(
+                R.string.lp_notif_inputs, label, android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(startedAt))
+            ) else text)
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+            .addAction(Notification.Action.Builder(null, getString(R.string.lp_notif_stop), stop).build())
+            .build()
+        if (shown.isEmpty()) {
+            val base = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+            startForeground(NOTICE, notice, base or inputs.types)
+        } else {
+            notifications.notify(NOTICE, notice)
+        }
+        shown = text
+        app.status.value = if (monitoring) {
+            val guide = (triggers[Kind.AUDIO] as SoundBaseline?)?.let { SoundGuide(it.audioBaseline, it.threshold) }
+            Status(text, true, inputs, calibration, guide, startedAt, policy.armAt - 5000)
+        } else Status(text, true, inputs)
+    }
+
+    private fun finish(reason: String? = null) {
+        val id = session
+        session = null
+        if (id != null) {
+            val end = Entry(id, if (reason == null) Kind.STOP else Kind.UNAVAILABLE)
+            if (powerReceiver != null) app.record(end, destinations()) else app.write { append(end) }
+        }
+        cleanup()
+        if (!app.failed) app.status.value = Status(reason ?: "Off")
+        stopSelf()
+    }
+
+    private fun cleanup() {
+        app.alerts.activeSession = null
+        timer.removeCallbacksAndMessages(null)
+        camera?.close()
+        camera = null
+        sound?.close()
+        sound = null
+        app.live.clear()
+        triggers.clear()
+        calibration = ""
+        nextEvent.clear()
+        shown = ""
+        startedAt = 0L
+        sensor.stop()
+        powerReceiver?.let { unregisterReceiver(it) }
+        powerReceiver = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
+    }
+
+    override fun onDestroy() {
+        session?.let { id ->
+            app.write { append(Entry(id, Kind.INTERRUPTED)) }
+            if (!app.failed) app.status.value = Status("Monitoring ended unexpectedly")
+        }
+        cleanup()
+        super.onDestroy()
+    }
+
+    companion object {
+        const val START = "app.latchpin.android.START"
+        const val STOP = "app.latchpin.android.STOP"
+    }
+}

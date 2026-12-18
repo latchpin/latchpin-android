@@ -1,0 +1,41 @@
+package app.latchpin.android
+
+import androidx.room.Room
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.*
+import org.junit.Test
+
+class HubDeviceTest {
+    private val app = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Test fun platformKeystoreRoundTripAndAuthentication() {
+        val route = Route(true, server="https://alerts.example.invalid", destination="test",
+            token="not-a-real-token", media=true, heartbeat=true, minutes=60)
+        val encrypted = route.encode(Target.NTFY, ::deviceKey)
+        assertFalse(encrypted.contains(route.token))
+        assertEquals(route,decodeRoute(Target.NTFY,encrypted,::deviceKey))
+        assertThrows(Exception::class.java) { decodeRoute(Target.MATRIX,encrypted,::deviceKey) }
+    }
+
+    @Test fun v2UpgradeDoesNotAlertOnHistoryAndPreservesQueuedWork() {
+        val name = "hub-upgrade-test.db"
+        fun open() = Room.databaseBuilder(app, EventDatabase::class.java, name).build()
+        try {
+            app.openOrCreateDatabase(name,0,null).use { old ->
+                old.execSQL("CREATE TABLE Entry (session TEXT NOT NULL, kind TEXT NOT NULL, time INTEGER NOT NULL, delta REAL, threshold REAL, id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, batteryPercent INTEGER)")
+                old.execSQL("INSERT INTO Entry VALUES ('past','REAR_CAMERA',123,NULL,15,1,NULL)")
+                old.version = 2
+            }
+            val db = open()
+            val job = try {
+                val log = db.timeline()
+                assertEquals("past",log.latest()!!.session)
+                assertTrue(log.pending().isEmpty())
+                log.enqueue(Entry("new",Kind.POWER_DISCONNECTED),mapOf(Target.MATRIX to "test")).single()
+            } finally { db.close() }
+            val reopened = open()
+            try { assertEquals(job, reopened.timeline().pending().single()) }
+            finally { reopened.close() }
+        } finally { app.deleteDatabase(name) }
+    }
+}

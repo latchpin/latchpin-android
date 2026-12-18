@@ -33,3 +33,12 @@ google-services.json
 
 # Android Profiling
 *.hprof
+
+# Local Android and Gradle state
+.android/
+.gradle*/
+.DS_Store
+
+# Original design handoffs stay local
+/instrument-brand-kit.zip
+/latchpin-brand-kit.zip

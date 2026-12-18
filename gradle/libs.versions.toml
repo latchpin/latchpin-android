@@ -1,0 +1,29 @@
+[versions]
+camera = "1.5.3"
+jacoco = "0.8.14"
+agp = "9.2.0"
+kotlin = "2.3.10"
+ksp = "2.3.6"
+room = "2.8.4"
+
+[plugins]
+android = { id = "com.android.application", version.ref = "agp" }
+compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
+
+[libraries]
+matrixcrypto = { module = "org.matrix.rustcomponents:crypto-android", version = "26.12.17" }
+activity = { module = "androidx.activity:activity-compose", version = "1.12.3" }
+material = { module = "androidx.compose.material3:material3", version = "1.4.0" }
+lifecycle = { module = "androidx.lifecycle:lifecycle-runtime-compose", version = "2.10.0" }
+room = { module = "androidx.room:room-runtime", version.ref = "room" }
+compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
+junit = { module = "junit:junit", version = "4.13.2" }
+runner = { module = "androidx.test:runner", version = "1.7.0" }
+robolectric = { module = "org.robolectric:robolectric", version = "4.18.1" }
+uitest = { module = "androidx.compose.ui:ui-test-junit4", version = "1.10.2" }
+espresso = { module = "androidx.test.espresso:espresso-core", version = "3.7.0" }
+camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camera" }
+cameralifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camera" }
+service = { module = "androidx.lifecycle:lifecycle-service", version = "2.10.0" }
+mockito = { module = "org.mockito:mockito-core", version = "5.21.0" }

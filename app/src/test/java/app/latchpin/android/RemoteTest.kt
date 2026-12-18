@@ -1,0 +1,166 @@
+package app.latchpin.android
+
+import android.security.keystore.KeyGenParameterSpec
+import org.junit.*
+import org.junit.Assert.*
+import org.junit.runner.RunWith
+import org.mockito.Mockito.*
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import java.io.ByteArrayOutputStream
+import java.security.KeyStore
+import java.util.Base64
+import javax.crypto.KeyGenerator
+import javax.crypto.spec.SecretKeySpec
+import javax.net.ssl.HttpsURLConnection
+
+@RunWith(RobolectricTestRunner::class)
+class RemoteTest {
+    private val app = RuntimeEnvironment.getApplication() as Latchpin
+    private val secret = SecretKeySpec(ByteArray(32) { it.toByte() }, "AES")
+    private val event = Entry("a", Kind.FRONT_CAMERA, 0)
+    private val ntfy = Route(true, server = "https://push.example.org", destination = "desk", token = "tk")
+    private val matrix = ntfy.copy(destination = "!room:server.org")
+    private val connection = mock(HttpsURLConnection::class.java)
+    private val body = ByteArrayOutputStream()
+    private val job = Delivery(3, Target.NTFY, "a", Kind.FRONT_CAMERA)
+
+    @Test fun rejectsUnsafeOrIncompleteDestinations() {
+        assertNull(ntfy.copy(token = "").problem(Target.NTFY))
+        assertNotNull(matrix.problem(Target.MATRIX))
+        for (server in listOf("http://host", "https://user@host", "https://host?a", "https://host/#x",
+            "https://host/path", "not a url", "https://")) {
+            assertNotNull(ntfy.copy(server = server).problem(Target.NTFY))
+        }
+        assertNotNull(ntfy.copy(destination = "../admin").problem(Target.NTFY))
+        assertNotNull(ntfy.copy(token = "bad\nheader").problem(Target.NTFY))
+        assertNotNull(matrix.copy(token = "").problem(Target.MATRIX))
+        assertNotNull(matrix.copy(destination = "#alias").problem(Target.MATRIX))
+        assertNotNull(ntfy.copy(sources = emptySet()).problem(Target.NTFY))
+    }
+
+    @Test fun ntfyTimestampedBodyAndNoRedirect() {
+        `when`(connection.outputStream).thenReturn(body)
+        `when`(connection.responseCode).thenReturn(200)
+        val result = publish(ntfy, job, event, null) { assertEquals("https://push.example.org/desk", it); connection }
+        assertEquals("Accepted", result)
+        verify(connection).requestMethod = "POST"
+        verify(connection).instanceFollowRedirects = false
+        verify(connection).setRequestProperty("Authorization", "Bearer tk")
+        verify(connection).disconnect()
+        assertEquals("1970-01-01T00:00:00Z · Front camera", body.toString())
+    }
+
+    @Test fun noPlaintextMatrixPathEvenForOldTickets() {
+        for (payload in listOf(null, byteArrayOf(1,2,3))) {
+            assertThrows(IllegalArgumentException::class.java) {
+                publish(matrix, job.copy(target = Target.MATRIX), event, payload) {
+                    fail("Matrix reached the plaintext HTTP transport")
+                    connection
+                }
+            }
+        }
+        assertNotNull(matrix.problem(Target.MATRIX))
+    }
+
+    @Test fun transportFailuresAndUnauthenticatedNtfy() {
+        `when`(connection.outputStream).thenReturn(body)
+        `when`(connection.responseCode).thenReturn(503, 429, 302)
+        for (expected in listOf("Retry","Retry","HTTP 302")) {
+            assertEquals(expected, publish(ntfy.copy(token = ""), job, event, null) { connection })
+        }
+        verify(connection, never()).setRequestProperty(eq("Authorization"), anyString())
+    }
+
+    @Test fun encryptedSettingsRoundTripAndFailClosed() {
+        val hub = AlertHub(app, { secret })
+        val matrix = matrix.copy(receiver="@me:server.org", device="ABC", fingerprint="a".repeat(43))
+        assertNull(matrix.problem(Target.MATRIX))
+        assertNotNull(matrix.copy(device="").problem(Target.MATRIX))
+        assertNotNull(matrix.copy(fingerprint="").problem(Target.MATRIX))
+        hub.save(mapOf(Target.NTFY to ntfy, Target.MATRIX to matrix))
+        val prefs = app.getSharedPreferences("alerts", 0)
+        assertFalse(prefs.all.toString().contains("push.example.org"))
+        val reopened = AlertHub(app, { secret })
+        assertEquals(hub.routes.value, reopened.routes.value)
+        assertEquals(2, reopened.plan(Kind.AUDIO).size)
+        val broken = AlertHub(app, { error("locked") })
+        assertTrue(broken.routes.value.isEmpty())
+        assertTrue(broken.problem.value.isNotEmpty())
+        assertThrows(IllegalStateException::class.java) { broken.save(mapOf(Target.MATRIX to matrix)) }
+        assertTrue(broken.routes.value.isEmpty())
+    }
+
+    @Test fun ntfyCameraUpload() {
+        val bytes = byteArrayOf(1,2,3)
+        `when`(connection.outputStream).thenReturn(body)
+        `when`(connection.responseCode).thenReturn(200)
+        assertEquals("Accepted", publish(ntfy, job, event, bytes) { connection })
+        assertArrayEquals(bytes, body.toByteArray())
+        verify(connection).setRequestProperty("X-Filename", "latchpin.jpg")
+        verify(connection).setRequestProperty("Content-Type", "image/jpeg")
+        assertEquals("Accepted",publish(ntfy,job,event.copy(kind=Kind.AUDIO),bytes){connection})
+        verify(connection).setRequestProperty("X-Filename","latchpin.wav")
+    }
+
+    @Test fun temporaryRemoteErrorRetriesAndHeartbeatExpires() {
+        val log = androidx.room.Room.inMemoryDatabaseBuilder(app,EventDatabase::class.java).allowMainThreadQueries().build()
+        val hub = AlertHub(app, {secret}) { throw java.io.IOException("offline") }
+        hub.save(mapOf(Target.NTFY to ntfy))
+        val dao = log.timeline()
+        val plan = hub.plan(event.kind)
+        val job = dao.enqueue(event,plan).single()
+        hub.deliver(dao,job)
+        assertEquals("Retry",dao.delivery(job.ticket).state)
+        hub.deliver(dao,job,2)
+        assertEquals("Failed",dao.delivery(job.ticket).state)
+        hub.activeSession = event.session
+        val pulse = dao.enqueue(event.copy(kind=Kind.HEARTBEAT),plan).single()
+        hub.deliver(dao,pulse)
+        assertEquals("Expired",dao.delivery(pulse.ticket).state)
+        log.close()
+    }
+
+    @Test fun keystoreCreatesThenReusesDeviceKey() {
+        val store = mock(KeyStore::class.java)
+        val generator = mock(KeyGenerator::class.java)
+        `when`(generator.generateKey()).thenReturn(secret)
+        `when`(store.getKey("Latchpin.alerts",null)).thenReturn(null,secret)
+        mockStatic(KeyStore::class.java).use { ks ->
+            ks.`when`<KeyStore> { KeyStore.getInstance("AndroidKeyStore") }.thenReturn(store)
+            mockStatic(KeyGenerator::class.java).use { gen ->
+                gen.`when`<KeyGenerator> { KeyGenerator.getInstance("AES","AndroidKeyStore") }.thenReturn(generator)
+                assertSame(secret,deviceKey())
+                assertSame(secret,deviceKey())
+            }
+        }
+    }
+
+    @Test fun connectionAndResponseExceptionsReleaseResources() {
+        `when`(connection.outputStream).thenReturn(body)
+        `when`(connection.responseCode).thenReturn(100,200)
+        assertEquals("HTTP 100",publish(ntfy,job,event,null) { connection })
+        `when`(connection.outputStream).thenReturn(object: java.io.OutputStream() {
+            override fun write(b:Int) = throw java.io.IOException()
+        })
+        assertThrows(java.io.IOException::class.java) { publish(ntfy,job,event,null) {connection} }
+        verify(connection,times(2)).disconnect()
+    }
+
+    @Test fun acceptedTransportAndSimulatedConnectionFactory() {
+        val hub = AlertHub(app,{secret}) { connection }
+        hub.save(mapOf(Target.NTFY to ntfy))
+        assertFalse(hub.wantsMedia(Source.CAMERA))
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(app,EventDatabase::class.java).allowMainThreadQueries().build()
+        val dao = db.timeline()
+        val saved = dao.enqueue(event,hub.plan(event.kind)).single()
+        `when`(connection.outputStream).thenReturn(body)
+        `when`(connection.responseCode).thenReturn(200)
+        hub.deliver(dao,saved)
+        assertEquals("Accepted",dao.delivery(saved.ticket).state)
+        db.close()
+        // Creating a URLConnection is lazy. Never connect or write to a live server.
+        val factory = org.robolectric.util.ReflectionHelpers.getField<(String)->HttpsURLConnection>(app.alerts,"open")
+        assertEquals("example.invalid",factory("https://example.invalid").url.host)
+    }
+}

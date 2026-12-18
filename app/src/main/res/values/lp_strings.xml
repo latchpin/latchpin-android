@@ -1,0 +1,34 @@
+<resources>
+    <string name="app_name" translatable="false">Latchpin</string>
+    <string name="lp_idle">Not monitoring</string>
+    <string name="lp_title">Latchpin is off</string>
+    <string name="lp_idle_body">Choose inputs below. Tap Start monitoring and set the phone down. Latchpin measures the baseline during the last two seconds of the five-second countdown.</string>
+    <string name="lp_arming">Setting baseline…</string>
+    <string name="lp_running">Monitoring</string>
+    <string name="lp_since">You started this at %1$s</string>
+    <string name="lp_running_body">Latchpin logs events locally and sends enabled alerts. Stop here or from the monitoring notification.</string>
+    <string name="lp_start">Start monitoring</string>
+    <string name="lp_stop">Stop monitoring</string>
+    <string name="lp_stopped">Stopped at %1$s. Previews and the sound chart were cleared. Logged events remain.</string>
+    <string name="lp_chart">Sound level · last 30 s</string>
+    <string name="lp_chart_cd">Sound level over the last 30 seconds. Seconds at or above the trigger level — %1$d.</string>
+    <string name="lp_preview">Preview clears on Stop</string>
+    <string name="lp_camera_off">Camera motion is off</string>
+    <string name="lp_permission">For this session only. Cameras show previews and compare frames for motion. The microphone measures sound levels. Check notification settings before sharing images or sound clips. Use with consent.</string>
+    <string name="lp_log">Event log</string>
+    <string name="lp_empty">Nothing logged yet.</string>
+    <string name="lp_release">Pre-release. Sensitivity and battery use are still being evaluated. Stop clears previews and the sound chart. Enabled alerts may send event details and media. Attachments can remain after Stop.</string>
+    <string name="lp_channel_name">Monitoring status</string>
+    <string name="lp_channel_description">Shows the Latchpin countdown and active inputs. Use Stop to end monitoring.</string>
+    <string name="lp_notif_title">Latchpin is monitoring</string>
+    <string name="lp_notif_inputs">%1$s · Started %2$s · Tap to open</string>
+    <string name="lp_notif_stop">Stop</string>
+    <string name="clip_expired">Clip expired · Close</string>
+    <string name="clip_stop">Stop playback and close</string>
+    <string name="clip_error">Playback unavailable · Close</string>
+    <string name="lp_countdown_title">Latchpin · %1$s</string>
+    <string name="lp_events">Latchpin events</string>
+    <string name="lp_event_title">Latchpin event</string>
+    <string name="lp_exempt">Latchpin is exempt.</string>
+    <string name="lp_optimized">Latchpin is optimized.</string>
+</resources>

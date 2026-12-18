@@ -1,0 +1,872 @@
+package app.latchpin.android
+
+import android.app.*
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.concurrent.futures.CallbackToFutureAdapter
+import org.mockito.Mockito.*
+import org.robolectric.util.ReflectionHelpers
+import java.nio.ByteBuffer
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.hardware.*
+import android.os.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import org.junit.*
+import org.junit.Assert.*
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.*
+import java.util.concurrent.TimeUnit
+
+@RunWith(RobolectricTestRunner::class)
+class MonitorServiceTest {
+    private val controller = Robolectric.buildService(MonitorService::class.java).create()
+    private val service = controller.get()
+    private val app = service.application as Latchpin
+    private val notifications = service.getSystemService(NotificationManager::class.java)!!
+    private val sensors = shadowOf(service.getSystemService(SensorManager::class.java)!!)
+    private val sensor = ShadowSensor.newInstance(Sensor.TYPE_ACCELEROMETER)
+    private val looper = shadowOf(Looper.getMainLooper())
+
+    @Before fun setup() {
+        sensors.addSensor(sensor)
+        shadowOf(notifications).setNotificationsEnabled(true)
+    }
+
+    private fun command(action: String? = MonitorService.START) {
+        val intent = action?.let { Intent(service, MonitorService::class.java).setAction(it) }
+        assertEquals(Service.START_NOT_STICKY, service.onStartCommand(intent, 0, 1))
+    }
+
+    private fun tick(ms: Long = 1000) = looper.idleFor(ms, TimeUnit.MILLISECONDS)
+    private fun event(x: Float, y: Float, z: Float, nanos: Long = SystemClock.elapsedRealtime() * 1_000_000) =
+        SensorEventBuilder.newBuilder()
+            .setSensor(sensor)
+            .setTimestamp(nanos)
+            .setValues(floatArrayOf(x, y, z))
+            .build()
+
+    private fun sample(value: Float) {
+        sensors.sendSensorEventToListeners(event(0f, value, 0f))
+    }
+
+    private fun arm() {
+        command()
+        assertEquals(Status("Arming in 5 s", true), app.status.value)
+        tick(3000)
+        assertEquals("Arming in 2 s", app.status.value.text)
+        repeat(10) { sample(10f); tick(20) }
+        tick(1800)
+        assertEquals("Monitoring", app.status.value.text)
+        assertTrue(app.status.value.running)
+        assertTrue(app.status.value.calibration.contains("Motion · rest 10.00 · noise 0.00 · trigger Δ 0.50 m/s²"))
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(sdk = [33])
+    fun pixel7LaunchVersionKeepsMonitoringVisibleWithoutAndroid14ServiceType() {
+        assertEquals(33, app.applicationInfo.minSdkVersion)
+        arm()
+        assertEquals(0, service.foregroundServiceType)
+        val notice = notifications.activeNotifications.single().notification
+        assertTrue(notice.flags and Notification.FLAG_ONGOING_EVENT != 0)
+        assertTrue(notice.extras.getString(Notification.EXTRA_TEXT)!!.contains("Accelerometer and power"))
+        command(MonitorService.STOP)
+        assertOff()
+    }
+
+    @Test fun userSessionPersistsMotionAndStopsFromNotice() {
+        assertNull(service.onBind(Intent()))
+        arm()
+        command() // Duplicate requests must not rearm.
+        assertEquals(1, sensors.listeners.size)
+        sensors.listeners.single().onAccuracyChanged(sensor, 3)
+        assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE, service.foregroundServiceType)
+        val notice = notifications.activeNotifications.single().notification
+        assertTrue(notice.flags and Notification.FLAG_ONGOING_EVENT != 0)
+        assertEquals("Latchpin is monitoring", notice.extras.getString(Notification.EXTRA_TITLE))
+        assertTrue(notice.extras.getString(Notification.EXTRA_TEXT)!!.contains("Started "))
+        assertEquals("Monitoring status", notifications.getNotificationChannel("monitor").name)
+        assertEquals("ic_stat_latchpin", service.resources.getResourceEntryName(notice.smallIcon.resId))
+        assertEquals(0xFF5CC8E6.toInt(), notice.color)
+        assertEquals("Stop", notice.actions.single().title)
+        assertTrue(notice.extras.getString(Notification.EXTRA_TEXT)!!.contains("Accelerometer and power"))
+        notice.contentIntent.send()
+        assertEquals(MainActivity::class.java.name, shadowOf(app).nextStartedActivity.component!!.className)
+        sample(13f)
+        tick(20)
+        sample(14f)
+        tick()
+        notice.actions.single().actionIntent.send()
+        command(shadowOf(app).nextStartedService.action)
+        assertOff()
+        controller.destroy()
+        val rows = rows(3)
+        assertEquals(listOf(Kind.STOP, Kind.MOTION, Kind.START), rows.map { it.kind })
+        assertEquals(1, rows.map { it.session }.distinct().size)
+        assertEquals(4f, rows[1].delta)
+        assertEquals(.5f, rows[1].threshold)
+    }
+
+    private fun rows(count: Int) = runBlocking {
+        withTimeout(5000) { app.entries.first { it.size >= count } }
+    }
+
+    private fun assertOff() {
+        assertFalse(app.status.value.running)
+        assertTrue(shadowOf(service).isStoppedBySelf)
+        assertTrue(notifications.activeNotifications.isEmpty())
+        assertTrue(sensors.listeners.isEmpty())
+    }
+
+    @Test fun noSensor() {
+        sensors.removeSensor(sensor)
+        command()
+        assertOff()
+        assertEquals("Accelerometer unavailable", app.status.value.text)
+        assertEquals(Kind.UNAVAILABLE, rows(2).first().kind)
+    }
+
+    @Test fun invalidStartAndBlockedNotificationsStayOff() {
+        command(null)
+        command("unknown")
+        shadowOf(notifications).setNotificationsEnabled(false)
+        command()
+        assertOff()
+        assertTrue(app.status.value.text.contains("Enable monitoring"))
+    }
+
+    @Test fun promotionFailure() {
+        shadowOf(service).setThrowInStartForeground(SecurityException())
+        command()
+        assertOff()
+        assertTrue(app.status.value.text.startsWith("Unable to start"))
+    }
+
+    @Test fun notificationRevoked() {
+        command()
+        shadowOf(notifications).setNotificationsEnabled(false)
+        tick()
+        assertOff()
+    }
+
+    @Test fun dismissedWithOtherNotificationsRemaining() {
+        command()
+        notifications.cancel(1)
+        notifications.notify(2, Notification.Builder(service, "monitor").build())
+        tick()
+        assertFalse(app.status.value.running)
+        assertEquals(2, notifications.activeNotifications.single().id)
+    }
+
+    @Test fun unusableSamples() {
+        command()
+        sample(Float.NaN)
+        sample(0f)
+        tick(5000)
+        assertOff()
+        assertTrue(app.status.value.text.contains("Sensors"))
+    }
+
+    @Test fun staleReadings() {
+        arm()
+        tick(4000)
+        assertOff()
+    }
+
+    @Test fun unexpectedDestruction() {
+        command()
+        controller.destroy()
+        assertFalse(app.status.value.running)
+        assertEquals(Kind.INTERRUPTED, rows(2).first().kind)
+        assertTrue(sensors.listeners.isEmpty())
+    }
+
+    @Test fun channelBelowVisibleImportancePreventsStart() {
+        notifications.createNotificationChannel(NotificationChannel(
+            "monitor", "Monitoring", NotificationManager.IMPORTANCE_MIN))
+        command()
+        assertOff()
+    }
+
+    @Test fun adapterPreservesAxesAndConvertsNanoseconds() {
+        val readings = mutableListOf<Reading>()
+        val adapter = Accelerometer(service.getSystemService(SensorManager::class.java)!!) { readings.add(it) }
+        assertTrue(adapter.start())
+        adapter.onSensorChanged(event(1f, -2f, 3f, 123456789L))
+        adapter.stop()
+        val reading = readings.single()
+        assertEquals(123L, reading.ms)
+        assertEquals(listOf(1f, -2f, 3f), listOf(reading.x, reading.y, reading.z))
+        assertEquals(kotlin.math.sqrt(14f), reading.magnitude)
+    }
+
+    @Test fun stopDuringCountdownIgnoresQueuedReadings() {
+        command()
+        val listener = sensors.listeners.single()
+        command(MonitorService.STOP)
+        listener.onSensorChanged(event(0f, 15f, 0f))
+        tick(6000)
+        assertOff()
+        assertEquals(listOf(Kind.STOP, Kind.START), rows(2).map { it.kind })
+    }
+
+    private fun failWriter() {
+        app.write { throw android.database.sqlite.SQLiteFullException() }
+        runBlocking {
+            withTimeout(5000) {
+                while (!app.status.value.text.startsWith("Local log unavailable")) {
+                    looper.idle()
+                    delay(5)
+                }
+            }
+        }
+        assertTrue(app.failed)
+        assertFalse(app.status.value.running)
+        assertEquals(MonitorService::class.java.name, shadowOf(app).nextStoppedService.component!!.className)
+    }
+
+    @Test fun storageFailurePreventsStartAndPreservesErrorAcrossStop() {
+        failWriter()
+        val error = app.status.value
+        command()
+        assertOff()
+        command(MonitorService.STOP)
+        assertEquals(error, app.status.value)
+    }
+
+    @Test fun storageFailureDuringSessionPreservesErrorOnDestroy() {
+        command()
+        failWriter()
+        val error = app.status.value
+        controller.destroy()
+        assertEquals(error, app.status.value)
+        assertTrue(sensors.listeners.isEmpty())
+    }
+
+    @Test fun recoverInterruptedSessionOnceAndLimitResultsToNewest200() {
+        app.write {
+            repeat(201) { append(Entry("session", Kind.MOTION, it.toLong(), 4f, 2.5f)) }
+            recover()
+            recover()
+        }
+        val result = runBlocking {
+            withTimeout(5000) { app.entries.first { it.firstOrNull()?.kind == Kind.INTERRUPTED } }
+        }
+        assertEquals(200, result.size)
+        assertEquals(1, result.count { it.kind == Kind.INTERRUPTED })
+        assertEquals(200L, result[1].time)
+        assertEquals(2L, result.last().time)
+    }
+
+    private fun power(action: String, percent: Int) {
+        shadowOf(service.getSystemService(BatteryManager::class.java)!!)
+            .setIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY, percent)
+        app.sendBroadcast(Intent(action))
+        looper.idle()
+    }
+
+    @Test fun powerChangesOnlyWhileArmed() {
+        command()
+        power(Intent.ACTION_POWER_CONNECTED, 10)
+        tick(3000)
+        repeat(10) { sample(10f); tick(20) }
+        tick(1800)
+        val before = System.currentTimeMillis()
+        power(Intent.ACTION_POWER_DISCONNECTED, 72)
+        power(Intent.ACTION_POWER_CONNECTED, 71)
+        val after = System.currentTimeMillis()
+        command(MonitorService.STOP)
+        power(Intent.ACTION_POWER_DISCONNECTED, 70)
+        app.write { append(Entry("barrier", Kind.STOP)) }
+        val events = runBlocking {
+            withTimeout(5000) { app.entries.first { it.firstOrNull()?.session == "barrier" } }
+        }.drop(1)
+        assertEquals(listOf("STOP", "POWER_CONNECTED", "POWER_DISCONNECTED", "START"),
+            events.map { it.kind.name })
+        assertEquals(listOf(null, 71, 72, null), events.map { it.batteryPercent })
+        assertEquals(1, events.map { it.session }.distinct().size)
+        assertTrue(events.slice(1..2).all { it.time in before..after })
+    }
+
+    @Test fun powerEventLeavesSessionOpenForRecovery() {
+        arm()
+        power(Intent.ACTION_POWER_CONNECTED, Int.MIN_VALUE)
+        app.write { recover() }
+        val result = rows(2)
+        assertNull(result.first { it.kind == Kind.POWER_CONNECTED }.batteryPercent)
+        assertEquals("POWER_CONNECTED", result.first { it.kind != Kind.INTERRUPTED }.kind.name)
+        assertEquals(Kind.INTERRUPTED, rows(3).first().kind)
+    }
+
+    @Test fun ignoreUnrelatedAndLatePowerCallbacksAndRejectImpossiblePercentages() {
+        arm()
+        val connected = Intent(Intent.ACTION_POWER_CONNECTED)
+        val receiver = shadowOf(app).getReceiversForIntent(connected).single()
+        receiver.onReceive(service, Intent("unrelated"))
+        power(Intent.ACTION_POWER_DISCONNECTED, 101)
+        command(MonitorService.STOP)
+        assertFalse(shadowOf(app).hasReceiverForIntent(connected))
+        receiver.onReceive(service, connected)
+        app.write { append(Entry("barrier", Kind.STOP)) }
+        val events = runBlocking {
+            withTimeout(5000) { app.entries.first { it.firstOrNull()?.session == "barrier" } }
+        }.drop(1)
+        assertEquals(listOf(Kind.STOP, Kind.POWER_DISCONNECTED, Kind.START), events.map { it.kind })
+        assertNull(events[1].batteryPercent)
+    }
+
+    @Test fun upgradePreservesExistingMotionAndAddsNullableBattery() {
+        val name = "migration-test.db"
+        app.openOrCreateDatabase(name, 0, null).use { db ->
+            db.execSQL("CREATE TABLE Entry (session TEXT NOT NULL, kind TEXT NOT NULL, time INTEGER NOT NULL, " +
+                "delta REAL, threshold REAL, id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL)")
+            db.execSQL("INSERT INTO Entry VALUES ('old','MOTION',1234,4.0,2.5,1)")
+            db.version = 1
+        }
+        val db = androidx.room.Room.databaseBuilder(app, EventDatabase::class.java, name).build()
+        try {
+            runBlocking(Dispatchers.IO) {
+                val log = db.timeline()
+                assertEquals(Entry("old", Kind.MOTION, 1234, 4f, 2.5f, 1L), log.latest())
+                log.append(Entry("old", Kind.POWER_CONNECTED, batteryPercent = 100))
+                assertEquals(100, log.latest()?.batteryPercent)
+            }
+        } finally {
+            db.close()
+            app.deleteDatabase(name)
+        }
+    }
+
+    @Test fun noFallbackWhenSelectedMicrophoneDenied() {
+        shadowOf(app).denyPermissions("android.permission.RECORD_AUDIO")
+        service.onStartCommand(Intent(MonitorService.START).putExtra("mic", true), 0, 1)
+        assertOff()
+        assertTrue(app.status.value.text.contains("permission"))
+    }
+
+    private var amplitude = 8192
+    private fun micSession() {
+        shadowOf(app).grantPermissions("android.permission.RECORD_AUDIO")
+        ShadowAudioRecord.setSource(object : ShadowAudioRecord.AudioRecordSource {
+            override fun readInShortArray(data: ShortArray, offset: Int, size: Int, blocking: Boolean): Int {
+                if (amplitude < 0) return -1
+                data.fill(amplitude.toShort())
+                return size
+            }
+        })
+        service.onStartCommand(Intent(MonitorService.START).putExtra("mic", true), 0, 1)
+    }
+
+    @Test fun audioLevelOnlyAfterArmingWithCooldownAndStopsOnRevocation() {
+        amplitude = 100
+        micSession()
+        assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE, service.foregroundServiceType)
+        val notice = notifications.activeNotifications.single().notification
+        assertTrue(notice.extras.getString(Notification.EXTRA_TITLE)!!.contains("Microphone"))
+        tick(3000)
+        repeat(10) { sample(10f); tick(20) }
+        amplitude = 100
+        tick(2000)
+        amplitude = 8192
+        tick(600)
+        val level = rows(2).first()
+        assertEquals("AUDIO", level.kind.name)
+        assertEquals(-12.04f, level.delta!!, 0.02f)
+        assertEquals(-49.89f, level.threshold!!, .02f)
+        shadowOf(app).denyPermissions("android.permission.RECORD_AUDIO")
+        tick()
+        assertOff()
+        assertEquals(listOf("UNAVAILABLE", "AUDIO", "START"), rows(3).map { it.kind.name })
+    }
+
+    @Test fun micReadFailureStopsSession() {
+        amplitude = -1
+        micSession()
+        tick(250)
+        assertOff()
+    }
+
+    @Test fun zeroedMicFailsClosed() {
+        amplitude = 0
+        micSession()
+        tick(3000)
+        repeat(10) { sample(10f); tick(20) }
+        tick(2000)
+        assertOff()
+        assertEquals(Kind.UNAVAILABLE, rows(2).first().kind)
+    }
+
+    @Test fun deniedCameraNeverOpensSensor() {
+        shadowOf(app).denyPermissions("android.permission.CAMERA")
+        service.onStartCommand(Intent(MonitorService.START).putExtra("lens", "REAR"), 0, 1)
+        assertOff()
+    }
+
+    @Test fun stoppingDuringCameraInitializationNeverRestarts() {
+        shadowOf(app).grantPermissions("android.permission.CAMERA")
+        service.onStartCommand(Intent(MonitorService.START).putExtra("lens", "REAR"), 0, 1)
+        val title = notifications.activeNotifications.single().notification.extras.getString(Notification.EXTRA_TITLE)
+        assertTrue(title!!.contains("Rear camera"))
+        command(MonitorService.STOP)
+        tick(6000)
+        assertOff()
+        assertEquals(listOf(Kind.STOP, Kind.START), rows(2).map { it.kind })
+    }
+
+    @Test fun cameraCannotRemainArmedWithoutFrames() {
+        val provider = mock(ProcessCameraProvider::class.java)
+        service.cameraProvider = { CallbackToFutureAdapter.getFuture { it.set(provider); "no frames" } }
+        shadowOf(app).grantPermissions("android.permission.CAMERA")
+        service.onStartCommand(Intent(MonitorService.START).putExtra("lens", "FRONT"), 0, 1)
+        tick(3000)
+        repeat(10) { sample(10f); tick(20) }
+        tick(2000)
+        assertOff()
+        assertTrue(app.status.value.text.contains("camera signal"))
+        assertEquals(Kind.UNAVAILABLE, rows(2).first().kind)
+    }
+
+    private fun frame(luma: Int, changed: Int = 0): ImageProxy {
+        val image = mock(ImageProxy::class.java)
+        val plane = mock(ImageProxy.PlaneProxy::class.java)
+        `when`(image.width).thenReturn(32)
+        `when`(image.height).thenReturn(24)
+        `when`(plane.pixelStride).thenReturn(2)
+        `when`(plane.rowStride).thenReturn(72)
+        val bytes = ByteArray(72 * 24)
+        for (y in 0 until 24) for (x in 0 until 32) bytes[y * 72 + x * 2] = (if (y * 32 + x < changed) 200 else luma).toByte()
+        `when`(plane.buffer).thenReturn(ByteBuffer.wrap(bytes))
+        `when`(image.planes).thenReturn(arrayOf(plane))
+        val info = mock(androidx.camera.core.ImageInfo::class.java)
+        `when`(info.rotationDegrees).thenReturn(90)
+        `when`(image.imageInfo).thenReturn(info)
+        `when`(image.toBitmap()).thenReturn(android.graphics.Bitmap.createBitmap(32,24,android.graphics.Bitmap.Config.ARGB_8888))
+        return image
+    }
+
+    @Test fun rearCameraChangesProduceLocalEventsAndReleaseFrames() {
+        val provider = mock(ProcessCameraProvider::class.java)
+        service.cameraProvider = { CallbackToFutureAdapter.getFuture { it.set(provider); "ready" } }
+        shadowOf(app).grantPermissions("android.permission.CAMERA")
+        service.onStartCommand(Intent(MonitorService.START).putExtra("lens", "REAR"), 0, 1)
+        looper.idle()
+        val bind = mockingDetails(provider).invocations.single { it.method.name == "bindToLifecycle" }
+        assertEquals(CameraSelector.DEFAULT_BACK_CAMERA, bind.arguments[1])
+        val analysis = bind.arguments[2] as ImageAnalysis
+        val analyzer = ReflectionHelpers.getField<ImageAnalysis.Analyzer>(analysis, "mSubscribedAnalyzer")
+        fun send(luma: Int) {
+            val image = frame(luma)
+            analyzer.analyze(image)
+            verify(image).close()
+        }
+        send(80)
+        send(200) // too early
+        tick(3000)
+        repeat(10) { sample(10f); tick(20) }
+        repeat(4) { send(80); tick(250) }
+        tick(800)
+        send(190)
+        tick(250)
+        send(16) // blank privacy frame
+        tick(250)
+        send(80)
+        tick(500)
+        assertEquals(100f, rows(2).first().delta)
+        command(MonitorService.STOP)
+        send(200)
+        verify(provider).unbind(analysis)
+        assertEquals(listOf("STOP", "REAR_CAMERA", "START"), rows(3).map { it.kind.name })
+    }
+
+    @Test fun cameraBindingFailureStopsBothInputs() {
+        val provider = mock(ProcessCameraProvider::class.java) { throw IllegalArgumentException("No front lens") }
+        service.cameraProvider = { CallbackToFutureAdapter.getFuture { it.set(provider); "ready" } }
+        shadowOf(app).grantPermissions("android.permission.CAMERA", "android.permission.RECORD_AUDIO")
+        service.onStartCommand(Intent(MonitorService.START).putExtra("lens", "FRONT").putExtra("mic", true), 0, 1)
+        assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA,
+            service.foregroundServiceType)
+        looper.idle()
+        assertOff()
+        assertEquals(Kind.UNAVAILABLE, rows(2).first().kind)
+    }
+
+    @Test fun micLosingSignalMidSessionStopsEvenWithValidMotion() {
+        micSession()
+        tick(3000)
+        repeat(10) { sample(10f); tick(20) }
+        tick(2000)
+        amplitude = 0
+        repeat(6) { sample(10f); tick() }
+        assertOff()
+        assertTrue(app.status.value.text.contains("microphone"))
+    }
+
+    @Test fun closingAnUnstartedRecorderIsSafe() {
+        val mic = SoundMonitor()
+        mic.close()
+        assertTrue(mic.stale(0))
+    }
+
+    @Test fun stopBeforeProviderResolvesDoesNotBind() {
+        val provider = mock(ProcessCameraProvider::class.java)
+        lateinit var promise: CallbackToFutureAdapter.Completer<ProcessCameraProvider>
+        val realSource = service.cameraProvider
+        service.cameraProvider = {
+            CallbackToFutureAdapter.getFuture { promise = it; "pending" }
+        }
+        shadowOf(app).grantPermissions("android.permission.CAMERA")
+        service.onStartCommand(Intent(MonitorService.START).putExtra("lens", "FRONT"), 0, 1)
+        command(MonitorService.STOP)
+        promise.set(provider)
+        looper.idle()
+        verifyNoInteractions(provider)
+        service.cameraProvider = realSource
+        assertOff()
+    }
+
+    @Test fun lostAndMalformedCameraInput() {
+        var failed = false
+        val monitor = CameraMonitor({ _, _ -> fail("unexpected change") }, { failed = true }) { }
+        monitor.analyze(frame(75))
+        assertFalse(monitor.stale(SystemClock.elapsedRealtime()))
+        tick(5100)
+        assertTrue(monitor.stale(SystemClock.elapsedRealtime()))
+        val bad = mock(ImageProxy::class.java)
+        `when`(bad.planes).thenReturn(emptyArray())
+        monitor.analyze(bad)
+        assertTrue(failed)
+        verify(bad).close()
+        monitor.close()
+    }
+
+    @Test fun countdownUpdatesExistingNotificationWithoutPromotingAgain() {
+        micSession()
+        // Android may reject a new while-in-use promotion after the user presses Home.
+        shadowOf(service).setThrowInStartForeground(SecurityException("No longer visible"))
+        tick()
+        assertEquals("Arming in 4 s", notifications.activeNotifications.single().notification
+            .extras.getString(Notification.EXTRA_TEXT))
+        notifications.cancel(1)
+        tick()
+        assertOff()
+        assertEquals(Kind.UNAVAILABLE, rows(2).first().kind)
+    }
+    private fun pair(supported: Boolean = true, reject: Boolean = false, threshold: Int? = null): ProcessCameraProvider {
+        fun info(facing: Int, selector: CameraSelector) = mock(androidx.camera.core.CameraInfo::class.java).also {
+            `when`(it.lensFacing).thenReturn(facing)
+            `when`(it.cameraSelector).thenReturn(selector)
+        }
+        val front = info(CameraSelector.LENS_FACING_FRONT, CameraSelector.DEFAULT_FRONT_CAMERA)
+        val back = info(CameraSelector.LENS_FACING_BACK, CameraSelector.DEFAULT_BACK_CAMERA)
+        val provider = mock(ProcessCameraProvider::class.java)
+        val pairs = mutableListOf(listOf(front, front), listOf(back, back))
+        if (supported) pairs.add(listOf(back, front))
+        `when`(provider.availableConcurrentCameraInfos).thenReturn(pairs)
+        if (reject) doThrow(IllegalArgumentException()).`when`(provider).bindToLifecycle(anyList())
+        service.cameraProvider = { CallbackToFutureAdapter.getFuture { it.set(provider); "ready" } }
+        shadowOf(app).grantPermissions("android.permission.CAMERA")
+        val start = Intent(MonitorService.START).putExtra("lens", "BOTH")
+        if (threshold != null) start.putExtra("cameraPercent", threshold).putExtra("margin", 50)
+        service.onStartCommand(start, 0, 1)
+        looper.idle()
+        return provider
+    }
+
+    @Test fun noPairNeverBindsSeparateCameras() {
+        val provider = pair(false)
+        assertOff()
+        assertTrue(app.status.value.text.contains("Dual cameras"))
+        assertFalse(mockingDetails(provider).invocations.any { it.method.name == "bindToLifecycle" })
+    }
+
+    @Test fun rejectedConcurrentBindingReleasesBoth() {
+        val provider = pair(reject = true)
+        assertOff()
+        verify(provider).unbindAll()
+        assertTrue(app.status.value.text.contains("Dual cameras"))
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun feeds(provider: ProcessCameraProvider): Map<CameraSelector, ImageAnalysis.Analyzer> {
+        val bind = mockingDetails(provider).invocations.single { it.method.name == "bindToLifecycle" }
+        val configs = bind.arguments.single() as List<androidx.camera.core.ConcurrentCamera.SingleCameraConfig>
+        return configs.associate {
+            it.cameraSelector to ReflectionHelpers.getField(it.useCaseGroup.useCases.single(), "mSubscribedAnalyzer")
+        }
+    }
+
+    @Test fun bothFeedsPublishRotatedViewsAndIndependentEventsUntilStop() {
+        val provider = pair()
+        val feeds = feeds(provider)
+        val front = feeds.getValue(CameraSelector.DEFAULT_FRONT_CAMERA)
+        val rear = feeds.getValue(CameraSelector.DEFAULT_BACK_CAMERA)
+        assertTrue(notifications.activeNotifications.single().notification.extras.getString(Notification.EXTRA_TITLE)!!.contains("Front + rear"))
+        front.analyze(frame(90))
+        assertTrue(app.live.frames.isEmpty())
+        app.live.visible = true
+        tick(3000)
+        repeat(10) { sample(10f); tick(20) }
+        front.analyze(frame(90))
+        rear.analyze(frame(120))
+        assertEquals(2, app.live.frames.size)
+        assertTrue(app.live.frames.getValue(Lens.FRONT).height > app.live.frames.getValue(Lens.FRONT).width)
+        repeat(4) {
+            tick(250)
+            front.analyze(frame(if (it % 2 == 0) 130 else 90))
+            rear.analyze(frame(120))
+        }
+        tick(800)
+        front.analyze(frame(170))
+        rear.analyze(frame(70))
+        assertEquals(listOf("REAR_CAMERA","FRONT_CAMERA","START"), rows(3).map { it.kind.name })
+        assertEquals(15f, rows(3)[0].threshold!!, .001f)
+        assertEquals(15f, rows(3)[1].threshold!!, .001f)
+        tick(250)
+        rear.analyze(frame(16))
+        assertEquals(setOf(Lens.FRONT), app.live.frames.keys.toSet())
+        command(MonitorService.STOP)
+        verify(provider).unbindAll()
+        front.analyze(frame(100))
+        assertTrue(app.live.frames.isEmpty())
+    }
+
+    @Test fun missingSecondFeedStopsWholeSession() {
+        feeds(pair()).getValue(CameraSelector.DEFAULT_FRONT_CAMERA).analyze(frame(85))
+        tick(5000)
+        assertOff()
+        assertTrue(app.status.value.text.contains("Rear camera"))
+    }
+
+    @Test fun quietSoundAlsoAppearsBeforeThresholdAndClearsOnStop() {
+        amplitude = 100
+        micSession()
+        tick(250)
+        assertEquals(-50.31f, app.live.levels.last()!!, .02f)
+        command(MonitorService.STOP)
+        assertTrue(app.live.levels.all { it == null })
+    }
+
+    @Test fun malformedSecondCameraReleasesFirstAndClearsPreview() {
+        app.live.visible = true
+        val provider = pair()
+        val cameras = feeds(provider)
+        cameras.getValue(CameraSelector.DEFAULT_FRONT_CAMERA).analyze(frame(75))
+        val bad = mock(ImageProxy::class.java)
+        `when`(bad.planes).thenReturn(emptyArray())
+        cameras.getValue(CameraSelector.DEFAULT_BACK_CAMERA).analyze(bad)
+        verify(bad).close()
+        assertOff()
+        assertTrue(app.status.value.text.contains("Rear camera unavailable"))
+        assertTrue(app.live.frames.isEmpty())
+        verify(provider).unbindAll()
+    }
+
+    @Test fun marginChangesMotionAndNewSessionRecalibrates() {
+        service.onStartCommand(Intent(MonitorService.START).putExtra("margin", 10), 0, 1)
+        tick(3000)
+        repeat(10) { sample(10f); tick(20) }
+        tick(1800)
+        for (v in listOf(10.9f, 10.9f, 11f, 11f)) { sample(v); tick(20) }
+        assertEquals(1f, rows(2).first().threshold)
+        command(MonitorService.STOP)
+        arm()
+        sample(10.5f)
+        tick(20)
+        sample(10.5f)
+        assertEquals(.5f, rows(5).first().threshold)
+    }
+
+    @Test fun tooFewComparisonsOnOneLensCannotArm() {
+        val cameras = feeds(pair())
+        tick(3000)
+        repeat(10) { sample(10f); tick(20) }
+        repeat(4) {
+            cameras.getValue(CameraSelector.DEFAULT_FRONT_CAMERA).analyze(frame(70))
+            tick(250)
+        }
+        cameras.getValue(CameraSelector.DEFAULT_BACK_CAMERA).analyze(frame(70))
+        tick(800)
+        assertOff()
+        assertTrue(app.status.value.text.contains("Rear camera"))
+        assertEquals(listOf(Kind.UNAVAILABLE, Kind.START), rows(2).map { it.kind })
+    }
+
+    @Test fun clippedBackgroundCannotArm() {
+        amplitude = 32767
+        micSession()
+        tick(3000)
+        repeat(10) { sample(10f); tick(20) }
+        tick(1800)
+        assertOff()
+        assertTrue(app.status.value.text.contains("Sound"))
+    }
+    @Test fun lateCalibrationSampleCannotMoveAnArmedThreshold() {
+        arm()
+        sensors.sendSensorEventToListeners(event(0f, 30f, 0f, (SystemClock.elapsedRealtime() - 100) * 1_000_000))
+        sample(10.5f)
+        tick(20)
+        sample(10.5f)
+        command(MonitorService.STOP)
+        val results = runBlocking { withTimeout(5000) { app.entries.first { it.firstOrNull()?.kind == Kind.STOP } } }
+        assertEquals(listOf(Kind.STOP, Kind.MOTION, Kind.START), results.map { it.kind })
+        assertEquals(.5f, results[1].threshold)
+    }
+
+    @Test fun inputsAtDeadlineWaitForValidationAndCannotContaminateBaseline() {
+        val cameras = feeds(pair())
+        tick(3000)
+        repeat(10) { sample(10f); tick(20) }
+        repeat(4) {
+            cameras.values.forEach { it.analyze(frame(90)) }
+            tick(250)
+        }
+        ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(800))
+        sample(14f)
+        cameras.values.forEach { it.analyze(frame(180)) }
+        looper.idle()
+        assertTrue(app.status.value.calibration.contains("Front camera · trigger 15% changed"))
+        assertTrue(app.status.value.calibration.contains("Rear camera · trigger 15% changed"))
+        assertFalse(app.status.value.calibration.contains("Sound"))
+        tick(20)
+        sample(14f)
+        command(MonitorService.STOP)
+        assertEquals(listOf(Kind.STOP, Kind.START), rows(2).map { it.kind })
+    }
+
+    @Test fun microphoneWindowExcludesWarmupAndKeepsQuietLevelsBelowMargin() {
+        amplitude = 12000
+        micSession()
+        tick(2900)
+        amplitude = 1000
+        tick(100)
+        repeat(10) { sample(10f); tick(20) }
+        tick(1800)
+        assertTrue(app.status.value.calibration.contains("Sound · baseline -30.31 · trigger -29.89 dBFS"))
+        assertEquals(-29.89f, app.status.value.soundGuide!!.trigger, .01f)
+        amplitude = 1049
+        tick(600)
+        amplitude = 1051
+        tick(200)
+        command(MonitorService.STOP)
+        val results = rows(3)
+        assertEquals(listOf(Kind.STOP, Kind.AUDIO, Kind.START), results.map { it.kind })
+        assertEquals(-29.88f, results[1].delta!!, .01f)
+        assertTrue(app.status.value.calibration.isEmpty())
+    }
+
+    private fun verifyCameraCutoff(setting: Int?, cutoff: Float, points: Int) {
+        val cameras = feeds(pair(threshold = setting))
+        tick(3000)
+        repeat(10) { sample(10f); tick(20) }
+        repeat(4) {
+            cameras.values.forEach { it.analyze(frame(80)) }
+            tick(250)
+        }
+        tick(800)
+        val front = cameras.getValue(CameraSelector.DEFAULT_FRONT_CAMERA)
+        val rear = cameras.getValue(CameraSelector.DEFAULT_BACK_CAMERA)
+        front.analyze(frame(80, points - 1))
+        rear.analyze(frame(80, points))
+        tick(250)
+        front.analyze(frame(80, points - 1))
+        command(MonitorService.STOP)
+        val events = runBlocking { withTimeout(5000) { app.entries.first { it.firstOrNull()?.kind == Kind.STOP } } }
+        assertEquals(listOf(Kind.STOP, Kind.REAR_CAMERA, Kind.START), events.map { it.kind })
+        assertEquals(cutoff, events[1].threshold)
+        assertEquals(100f * points / 768, events[1].delta)
+    }
+
+    @Test fun defaultCameraCutoffRequires116ChangedPoints() = verifyCameraCutoff(null, 15f, 116)
+    @Test fun customCameraCutoffInclusiveAndIndependentOfMotionMargin() = verifyCameraCutoff(25, 25f, 192)
+    @Test fun invalidCameraCutoffFallsBackToFifteen() = verifyCameraCutoff(0, 15f, 116)
+
+    @Test fun lifecycleAndHeartbeatOnlyWhileArmed() {
+        app.alerts.save(mapOf(Target.LOCAL to Route(true, heartbeat=true, minutes=1)))
+        command()
+        tick(1500)
+        command(MonitorService.STOP)
+        arm()
+        repeat(59) { sample(10f); tick() }
+        val first = rows(4)
+        assertEquals(Kind.ARMED, first.first().kind)
+        assertEquals(1,first.count { it.kind == Kind.ARMED })
+        sample(10f)
+        tick()
+        command(MonitorService.STOP)
+        tick(61000)
+        assertEquals(listOf(Kind.STOP,Kind.HEARTBEAT,Kind.ARMED,Kind.START,Kind.STOP,Kind.START), rows(6).map { it.kind })
+        val tickets = finishedAlerts()
+        assertEquals(setOf(Kind.STOP, Kind.HEARTBEAT, Kind.ARMED),tickets.map { it.kind }.toSet())
+    }
+
+    private fun finishedAlerts() = runBlocking {
+        withTimeout(5000) { app.receipts.first { it.size == 3 && it.none { item -> item.state == "Queued" } } }
+    }
+
+    @Test fun explicitCameraAttachmentUsesTriggerFrame() {
+        app.alerts.save(mapOf(Target.LOCAL to Route(true, media = true)))
+        val feeds = feeds(pair())
+        tick(3000)
+        repeat(10) { sample(10f); tick(20) }
+        repeat(4) {
+            feeds.values.forEach { it.analyze(frame(90)) }
+            tick(250)
+        }
+        tick(800)
+        feeds.getValue(CameraSelector.DEFAULT_FRONT_CAMERA).analyze(frame(180))
+        val entry = rows(3).first()
+        assertEquals(Kind.FRONT_CAMERA,entry.kind)
+        runBlocking { withTimeout(5000) { while (app.alerts.attachment(entry.id) == null) delay(10) } }
+        assertNotNull(app.alerts.attachment(entry.id))
+        val image = frame(80)
+        `when`(image.toBitmap()).thenThrow(IllegalStateException())
+        assertNull(snapshot(image))
+        command(MonitorService.STOP)
+        finishedAlerts()
+    }
+
+    @Test fun optedInAudioAttachesThirtySeconds() {
+        app.alerts.save(mapOf(Target.LOCAL to Route(true,media=true)))
+        amplitude = 200
+        micSession()
+        tick(3000)
+        repeat(10) { sample(10f); tick(20) }
+        repeat(6) { sample(10f); tick() }
+        amplitude = 12000
+        tick(100)
+        amplitude = 200
+        val audio = rows(3).first()
+        assertEquals(Kind.AUDIO,audio.kind)
+        assertNull(app.alerts.attachment(audio.id))
+        repeat(8) { sample(10f); tick() }
+        runBlocking { withTimeout(5000) { while (app.alerts.attachment(audio.id) == null) delay(10) } }
+        assertEquals(960044,app.alerts.attachment(audio.id)!!.size)
+        command(MonitorService.STOP)
+        finishedAlerts()
+    }
+
+    @Test fun failedCompressionOmitsMediaAndNotificationNamesEnabledCapture() {
+        val image = frame(100)
+        val broken = mock(android.graphics.Bitmap::class.java)
+        mockStatic(android.graphics.Bitmap::class.java).use { factory ->
+            factory.`when`<android.graphics.Bitmap> { android.graphics.Bitmap.createBitmap(
+                org.mockito.ArgumentMatchers.any(android.graphics.Bitmap::class.java), anyInt(), anyInt(), anyInt(), anyInt(),
+                org.mockito.ArgumentMatchers.any(android.graphics.Matrix::class.java), anyBoolean()) }.thenReturn(broken)
+            assertNull(snapshot(image))
+        }
+        app.alerts.save(mapOf(Target.LOCAL to Route(true,media=true)))
+        micSession()
+        assertTrue(notifications.activeNotifications.single().notification.extras.getString(Notification.EXTRA_TITLE)!!.contains("attachments"))
+        command(MonitorService.STOP)
+        assertNull(app.alerts.activeSession)
+    }
+}
