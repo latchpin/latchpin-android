@@ -217,10 +217,11 @@ class MonitorService : LifecycleService() {
         val sharing = (inputs.camera && app.alerts.wantsMedia(Source.CAMERA)) ||
             (inputs.mic && app.alerts.wantsMedia(Source.SOUND))
         val label = if (sharing) "${inputs.label} · attachments enabled" else inputs.label
+        val title = if (monitoring) getString(R.string.lp_notif_title) else getString(R.string.lp_countdown_title, label)
         val notice = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_latchpin)
             .setColor(getColor(R.color.ic_launcher_foreground))
-            .setContentTitle(if (monitoring) getString(R.string.lp_notif_title) else getString(R.string.lp_countdown_title, label))
+            .setContentTitle(title.withSensorName(app.alerts.sensorName))
             .setContentText(if (monitoring) getString(
                 R.string.lp_notif_inputs, label, android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(startedAt))
             ) else text)

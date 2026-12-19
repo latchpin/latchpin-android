@@ -207,6 +207,21 @@ class MonitorServiceTest {
         assertEquals(kotlin.math.sqrt(14f), reading.magnitude)
     }
 
+    @Test fun nameOnArmingAndMonitoringPreservesStopAndInputDisclosure() {
+        app.alerts.save(emptyMap(), "Garage")
+        command()
+        fun notice() = notifications.activeNotifications.single().notification
+        assertTrue(notice().extras.getString(Notification.EXTRA_TITLE)!!.startsWith("Garage · Latchpin · Accelerometer"))
+        tick(3000)
+        repeat(10) { sample(10f); tick(20) }
+        tick(1800)
+        assertEquals("Garage · Latchpin is monitoring",notice().extras.getString(Notification.EXTRA_TITLE))
+        assertTrue(notice().extras.getString(Notification.EXTRA_TEXT)!!.contains("Accelerometer and power"))
+        assertEquals("Stop",notice().actions.single().title)
+        command(MonitorService.STOP)
+        assertTrue(notifications.activeNotifications.isEmpty())
+    }
+
     @Test fun stopDuringCountdownIgnoresQueuedReadings() {
         command()
         val listener = sensors.listeners.single()

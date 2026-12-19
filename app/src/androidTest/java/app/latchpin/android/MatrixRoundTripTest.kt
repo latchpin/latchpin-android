@@ -55,6 +55,7 @@ class MatrixRoundTripTest {
             val relay = MatrixWire { _,path,data ->
                 assertFalse(String(data).contains("synthetic-private-media"))
                 assertFalse(String(data).contains("1970-01-01"))
+                assertFalse(String(data).contains("Private Hallway"))
                 when {
                     path.endsWith("whoami") -> JSONObject().put("user_id",alice).put("device_id",id)
                     path.endsWith("m.room.encryption") -> JSONObject().put("algorithm","m.megolm.v1.aes-sha2")
@@ -134,7 +135,7 @@ class MatrixRoundTripTest {
                         val content = JSONObject(plain.clearEvent).getJSONObject("content")
                         assertTrue(content.getString("body").contains("1970-01-01"))
                         assertTrue(path.endsWith("/tx$sent"))
-                        assertEquals(Entry("test",kinds[sent],0,delta=1f).message(),content.getString("body"))
+                        assertEquals((if (peerStarts) "Private Hallway · " else "") + Entry("test",kinds[sent],0,delta=1f).message(),content.getString("body"))
                         if (sent in 1..3) {
                             assertFalse(content.has("url"))
                             val file = content.getJSONObject("file")
@@ -170,7 +171,7 @@ class MatrixRoundTripTest {
             }
             for ((index,kind) in kinds.withIndex()) {
                 val entry = Entry("test",kind,0,delta=1f)
-                val result = encryptedMatrix(context,::deviceKey,route,relay,entry,"tx$index",if(index in 1..3)sample else null)
+                val result = encryptedMatrix(context,::deviceKey,route,relay,entry,"tx$index",if(index in 1..3)sample else null,if (peerStarts) "Private Hallway" else "")
                 assertEquals("Accepted",result)
             }
             assertEquals(identity,encryptedMatrix(context,::deviceKey,route,relay,null,"",null))

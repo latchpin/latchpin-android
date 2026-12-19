@@ -68,8 +68,8 @@ private fun request(
     }
 }
 
-fun publish(route: Route, job: Delivery, entry: Entry, media: ByteArray?, open: (String) -> HttpsURLConnection): String {
-    val text = entry.message()
+fun publish(route: Route, job: Delivery, entry: Entry, media: ByteArray?, sensorName: String = "", open: (String) -> HttpsURLConnection): String {
+    val text = entry.message().withSensorName(sensorName)
     val audio = entry.kind == Kind.AUDIO
     val type = if (audio) "audio/wav" else "image/jpeg"
     val name = if (audio) "latchpin.wav" else "latchpin.jpg"

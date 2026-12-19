@@ -32,8 +32,8 @@ internal fun MatrixWire.post(path: String, json: JSONObject) =
     call("POST", "$API/$path", json.toString().toByteArray())
 
 // Matrix encrypted attachment v2. Only the encrypted event carries file metadata and the single-use key.
-private fun MatrixWire.content(entry: Entry, media: ByteArray?): String {
-    val content = JSONObject().put("body", entry.message()).put("msgtype", "m.text")
+private fun MatrixWire.content(entry: Entry, media: ByteArray?, sensorName: String): String {
+    val content = JSONObject().put("body", entry.message().withSensorName(sensorName)).put("msgtype", "m.text")
     if (media != null) {
         val key = bytes(32)
         val iv = bytes(8) + ByteArray(8)
@@ -125,7 +125,7 @@ private fun OlmMachine.share(route: Route, wire: MatrixWire, curve: String) {
 }
 
 fun encryptedMatrix(context: Context, key: () -> SecretKey, route: Route, wire: MatrixWire,
-                    entry: Entry?, ticket: String, media: ByteArray?): String {
+                    entry: Entry?, ticket: String, media: ByteArray?, sensorName: String = ""): String {
     require(route.problem(Target.MATRIX) == null)
     val room = "$API/rooms/${segment(route.destination)}"
     val (user,sender) = checkRoom(route,wire)
@@ -134,7 +134,7 @@ fun encryptedMatrix(context: Context, key: () -> SecretKey, route: Route, wire: 
         machine.setLocalTrust(route.receiver,route.device,LocalTrust.VERIFIED)
         if (entry == null) return "Verified · $sender · ${machine.identityKeys().getValue("ed25519")}"
         machine.share(route,wire,curve)
-        val encrypted = JSONObject(machine.encrypt(route.destination,"m.room.message",wire.content(entry,media)))
+        val encrypted = JSONObject(machine.encrypt(route.destination,"m.room.message",wire.content(entry,media,sensorName)))
         require(encrypted.getString("algorithm") == MEGOLM)
         encrypted.getString("ciphertext")
         wire.call("PUT","$room/send/m.room.encrypted/${segment(ticket)}",encrypted.toString().toByteArray()).getString("event_id")

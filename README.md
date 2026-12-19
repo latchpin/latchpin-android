@@ -8,7 +8,7 @@ Leave the phone on a desk, plug it in, and start monitoring. If someone picks it
 
 Latchpin works offline on **Android 13 or later** and is designed with GrapheneOS in mind. Camera, microphone, and alerts are all off by default.
 
-> **0.7-dev · Early preview**
+> **0.7.1-dev · Early preview**
 >
 > Latchpin is available to [build from source](#build-from-source). We're still testing how reliably it runs with the screen off and how much battery it uses overnight. Don't rely on it as your only alarm.
 
@@ -37,7 +37,7 @@ Getting too many alerts? Raise **Alert margin** for movement and sound, or raise
 
 ## Choose where alerts go
 
-Open **Settings → Notification hub** while monitoring is off. Choose which events go where. You can also ask for a regular check-in so you know monitoring is still running.
+Open **Settings → Notification hub** while monitoring is off. If you use several phones, give each a **Sensor name** like `Hallway` or `Garage`. You’ll see that name on monitoring notifications and every alert. Choose which events go where. You can also ask for a regular check-in so you know monitoring is still running.
 
 - **Android** shows alerts on the monitoring phone.
 - **Matrix** sends end-to-end encrypted messages and attachments to a verified device. If verification or encryption fails, Matrix delivery stops. [Set up Matrix with Element X](docs/notification-hub.md#matrix-setup).

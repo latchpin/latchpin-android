@@ -36,12 +36,15 @@ fun HubScreen(hub: AlertHub, close: () -> Unit) {
     BackHandler(onBack = close)
     DisposableEffect(hub) { onDispose { hub.accounts.discard() } }
     val onSaved by rememberUpdatedState(close)
+    var sensorName by remember { mutableStateOf(hub.sensorName) }
     var draft by remember { mutableStateOf(hub.routes.value) }
     var message by remember { mutableStateOf(hub.problem.value) }
     Column(Modifier.safeDrawingPadding().padding(horizontal = 20.dp)) {
         TextButton(onClick = close) { Text("Back") }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Notification hub", style = MaterialTheme.typography.headlineMedium)
+            Field("Sensor name", sensorName) { sensorName = it }
+            Detail("Optional. Shown on this phone and sent with every alert. Use a nickname like Hallway.")
             Detail("Each enabled destination gets monitoring start and stop messages, plus the events you choose. The ongoing monitoring notification stays separate.")
             Detail("Matrix requires end-to-end encryption. ntfy servers can read alerts and attachments. Recipients can retain copies.")
             for (target in Target.entries) {
@@ -126,6 +129,10 @@ fun HubScreen(hub: AlertHub, close: () -> Unit) {
         }
         if (message.isNotEmpty()) Text(message, style = MaterialTheme.typography.bodyMedium)
         fun saveSettings() {
+            if (!validSensorName(sensorName.trim())) {
+                message = "Sensor name · Use up to 32 printable ASCII characters."
+                return
+            }
             for ((target, route) in draft) {
                 if (route.enabled) route.problem(target)?.let {
                     message = "${target.label} · $it"
@@ -133,7 +140,7 @@ fun HubScreen(hub: AlertHub, close: () -> Unit) {
                 }
             }
             try {
-                hub.save(draft)
+                hub.save(draft,sensorName)
                 onSaved()
             } catch (_: Exception) {
                 message = "Could not save securely. Check device storage and try again."

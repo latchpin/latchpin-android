@@ -38,6 +38,36 @@ class NotificationHubTest {
         ui.onNodeWithText("Latchpin is off").assertExists()
     }
 
+    @Test fun sensorNameIsOptionalSavedAndSharedWithLocalAlerts() {
+        shadowOf(manager).setNotificationsEnabled(true)
+        shadowOf(app).grantPermissions("android.permission.POST_NOTIFICATIONS")
+        open()
+        val name = ui.onNodeWithText("Sensor name")
+        name.performTextReplacement("  Hallway  ")
+        tap("Android alerts")
+        ui.onNodeWithText("Save changes").performClick()
+        assertNull(shadowOf(app).nextStartedService)
+        assertNull(shadowOf(ui.activity).lastRequestedPermission)
+        assertTrue(manager.activeNotifications.isEmpty())
+        open()
+        name.assertTextContains("Hallway")
+        name.performTextReplacement("Kitchen")
+        ui.onNodeWithText("Back").performClick()
+        app.record(Entry("a", Kind.POWER_DISCONNECTED))
+        ui.waitUntil(5000) { manager.activeNotifications.isNotEmpty() }
+        val alert = manager.activeNotifications.single().notification
+        assertEquals("Hallway · Latchpin event", alert.extras.getString(Notification.EXTRA_TITLE))
+        assertTrue(alert.extras.getString(Notification.EXTRA_TEXT)!!.contains("Power disconnected"))
+        open()
+        name.performTextReplacement("x".repeat(33))
+        ui.onNodeWithText("Save changes").performClick()
+        ui.onNodeWithText("32",substring=true).assertExists()
+        name.performTextClearance()
+        ui.onNodeWithText("Save changes").performClick()
+        open()
+        name.assertTextEquals("Sensor name","")
+    }
+
     @Test fun localEventsAreSeparateFromOngoingMonitoring() {
         shadowOf(manager).setNotificationsEnabled(true)
         shadowOf(app).grantPermissions("android.permission.POST_NOTIFICATIONS")

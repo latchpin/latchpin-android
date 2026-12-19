@@ -13,9 +13,9 @@ android {
         applicationId = "app.latchpin.android"
         minSdk = 33 // Pixel 7 launch version (Android 13).
         targetSdk = 37
-        versionCode = 8
+        versionCode = 9
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionName = "0.7-dev"
+        versionName = "0.7.1-dev"
     }
     buildTypes {
         debug { applicationIdSuffix = ".debug" }

@@ -1,6 +1,12 @@
-# Notification hub · 0.7-dev
+# Notification hub · 0.7.1-dev
 
 Open **Settings → Notification hub** while Latchpin is off. Turn on any combination of Android alerts, ntfy and Matrix. Each destination has independent switches for device motion, camera, sound and power. Choose at least one event type. All destinations, attachments and heartbeats start disabled. Save changes before starting. Back discards edits. The controls do not start a session or grant sensor access.
+
+## Sensor name
+
+Give this phone an optional name at the top of the hub, then tap **Save changes**. For example, a heartbeat from the garage will read `Garage · 2026-12-18T02:00:00Z · Monitoring is running`. Clear the field and save to return to the original wording. You can save a name even with all alert destinations off.
+
+Use up to 32 printable ASCII characters so the name also works in ntfy attachment headers. Spaces at either end are trimmed. Pick a name you’re comfortable showing on a notification and sharing with every enabled destination. The name is stored in private app preferences. It appears on the countdown, ongoing status and local event titles. Remote messages use the current saved name at send time, including retries. Matrix encrypts the name inside the message. The ntfy server can read it.
 
 ## Destinations
 

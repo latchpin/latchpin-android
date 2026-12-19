@@ -91,6 +91,44 @@ class RemoteTest {
         assertTrue(broken.routes.value.isEmpty())
     }
 
+    @Test fun namedNotificationsRetainDetailsAndNeverChangeTheDestination() {
+        val hub = AlertHub(app,{secret}) { url ->
+            assertEquals("https://push.example.org/desk",url)
+            connection
+        }
+        hub.save(mapOf(Target.NTFY to ntfy))
+        val previous = hub.routes.value
+        hub.save(previous,"  Hallway  ")
+        val restored = AlertHub(app,{secret})
+        assertEquals("Hallway",restored.sensorName)
+        assertEquals(previous,restored.routes.value)
+        for (bad in listOf("Door\r\nAuthorization: unexpected","a".repeat(33))) {
+            assertThrows(IllegalArgumentException::class.java) { hub.save(emptyMap(),bad) }
+        }
+        assertEquals("Hallway",hub.sensorName)
+        assertEquals(previous,hub.routes.value)
+        `when`(connection.outputStream).thenReturn(body)
+        `when`(connection.responseCode).thenReturn(200)
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(app,EventDatabase::class.java).allowMainThreadQueries().build()
+        val log = db.timeline()
+        for (kind in Kind.entries) {
+            val row = event.copy(kind=kind,delta=2f)
+            body.reset()
+            val planned = log.enqueue(row,mapOf(Target.NTFY to previous.getValue(Target.NTFY).revision)).single()
+            hub.activeSession = row.session
+            hub.deliver(log,planned)
+            assertEquals("Hallway · " + row.message(),body.toString())
+        }
+        db.close()
+        for (kind in listOf(Kind.FRONT_CAMERA,Kind.REAR_CAMERA,Kind.AUDIO)) {
+            val row = event.copy(kind=kind)
+            assertEquals("Accepted",publish(ntfy,job,row,byteArrayOf(3),"Hallway"){connection})
+            verify(connection).setRequestProperty("X-Message","Hallway - " + row.message().replace(" · "," - "))
+        }
+        hub.save(previous,"   ")
+        assertEquals("",AlertHub(app,{secret}).sensorName)
+    }
+
     @Test fun ntfyCameraUpload() {
         val bytes = byteArrayOf(1,2,3)
         `when`(connection.outputStream).thenReturn(body)

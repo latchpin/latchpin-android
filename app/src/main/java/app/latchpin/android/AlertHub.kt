@@ -14,6 +14,13 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
+private const val SENSOR_NAME = "sensor-name"
+
+// ntfy attachment captions use an HTTP header. Keep one safe, single-line name across channels.
+fun validSensorName(value: String) = value.matches(Regex("[ -~]{0,32}"))
+
+fun String.withSensorName(name: String) = if (name.isEmpty()) this else "$name · $this"
+
 enum class Target(val label: String) { LOCAL("Android"), NTFY("ntfy"), MATRIX("Matrix") }
 enum class Source(val label: String) { MOTION("Device motion"), CAMERA("Camera"), SOUND("Sound"), POWER("Power") }
 
@@ -53,7 +60,7 @@ data class Delivery(
 )
 
 @SuppressLint("MissingPermission") // Only posts when Android allows notifications.
-fun postLocal(context: Context, entry: Entry, media: ByteArray?): String {
+fun postLocal(context: Context, entry: Entry, media: ByteArray?, sensorName: String = ""): String {
     val manager = context.getSystemService(NotificationManager::class.java)!!
     manager.createNotificationChannel(NotificationChannel("events", context.getString(R.string.lp_events), NotificationManager.IMPORTANCE_DEFAULT))
     if (!manager.areNotificationsEnabled() ||
@@ -62,7 +69,7 @@ fun postLocal(context: Context, entry: Entry, media: ByteArray?): String {
     val notice = Notification.Builder(context, "events")
         .setSmallIcon(R.drawable.ic_stat_latchpin)
         .setColor(context.getColor(R.color.ic_launcher_foreground))
-        .setContentTitle(context.getString(R.string.lp_event_title))
+        .setContentTitle(context.getString(R.string.lp_event_title).withSensorName(sensorName))
         .setContentText(entry.message())
         .setWhen(entry.time)
         .setVisibility(Notification.VISIBILITY_PRIVATE)
@@ -98,6 +105,8 @@ class AlertHub(
     private val open: (String) -> HttpsURLConnection = { URL(it).openConnection() as HttpsURLConnection }
 ) {
     private val prefs = app.getSharedPreferences("alerts", 0)
+    @Volatile var sensorName = prefs.getString(SENSOR_NAME,null).orEmpty()
+        private set
     val accounts = MatrixAccounts(prefs,key,open)
     val problem = MutableStateFlow("")
     val routes = MutableStateFlow<Map<Target, Route>>(emptyMap())
@@ -107,7 +116,7 @@ class AlertHub(
 
     init {
         try {
-            routes.value = (prefs.all - SESSION).map { (name, value) ->
+            routes.value = (prefs.all - SESSION - SENSOR_NAME).map { (name, value) ->
                 val target = Target.valueOf(name)
                 target to decodeRoute(target, value as String, key)
             }.toMap().filter { (target, route) ->
@@ -128,14 +137,18 @@ class AlertHub(
     @Synchronized fun attachment(id: Long) = media[id]
 
     @SuppressLint("UseKtx") // Need the commit result to avoid activating unsaved destinations.
-    fun save(draft: Map<Target, Route>) {
+    fun save(draft: Map<Target, Route>, name: String = sensorName) {
+        val trimmed = name.trim()
+        require(validSensorName(trimmed))
         val updated = draft.filterValues { it.enabled }.mapValues { (target, route) ->
             require(route.problem(target) == null)
             if (route == routes.value[target]) route else route.copy(revision = UUID.randomUUID().toString())
         }
         val edit = prefs.edit().clear()
+        if (trimmed.isNotEmpty()) edit.putString(SENSOR_NAME,trimmed)
         updated.forEach { (target, route) -> edit.putString(target.name, route.encode(target, key)) }
         accounts.commit(edit,updated[Target.MATRIX])
+        sensorName = trimmed
         routes.value = updated
         problem.value = ""
     }
@@ -176,7 +189,7 @@ class AlertHub(
 
     internal fun matrix(route: Route, event: Entry?, ticket: String, media: ByteArray?): String {
         return try {
-            val result = encryptedMatrix(app,key,route,accounts.wire(route),event,ticket,media)
+            val result = encryptedMatrix(app,key,route,accounts.wire(route),event,ticket,media,sensorName)
             matrixStatus.value = route.matrixBinding() to if (event == null) result else "Last alert encrypted · recipient verified"
             result
         } catch (_: LinkageError) {
@@ -205,9 +218,9 @@ class AlertHub(
                 val wants = route.media && event.kind.source() in setOf(Source.CAMERA, Source.SOUND)
                 val bytes = if (wants) attachment(event.id) else null
                 try {
-                    val result = if (job.target == Target.LOCAL) postLocal(app, event, bytes)
+                    val result = if (job.target == Target.LOCAL) postLocal(app, event, bytes, sensorName)
                         else if (job.target == Target.MATRIX) matrix(route,event,job.ticket,bytes)
-                        else publish(route, job, event, bytes, open)
+                        else publish(route, job, event, bytes, sensorName, open)
                     if (wants && bytes == null && result in listOf("Posted", "Accepted")) "$result · media unavailable" else result
                 } catch (_: Exception) {
                     "Retry"
