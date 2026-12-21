@@ -21,8 +21,15 @@ jobs:
           log-accepted-android-sdk-licenses: 'false'
       - name: Lint and assemble debug and unsigned release APKs
         run: ./gradlew lintDebug assembleDebug assembleDebugAndroidTest assembleRelease --continue
-      - name: Verify unsigned release
-        run: python3 .github/check_unsigned_apk.py app/build/outputs/apk/release/app-release-unsigned.apk
+      - name: Verify unsigned release and rehearse transfer
+        run: |
+          export PATH="$ANDROID_HOME/build-tools/36.0.0:$PATH"
+          release=app/build/outputs/apk/release
+          python3 .github/check_unsigned_apk.py "$release/app-release-unsigned.apk"
+          read -r version code < <(python3 -c 'import json, sys; v = json.load(open(sys.argv[1]))["elements"][0]; print(v["versionName"], v["versionCode"])' "$release/output-metadata.json")
+          bash -n tools/test-signing.sh
+          bash tools/latchpin-sign.sh stage --apk "$release/app-release-unsigned.apk" \
+            --version "$version" --code "$code" --out "$RUNNER_TEMP/latchpin-input"
       - uses: actions/upload-artifact@v6
         with:
           name: latchpin-debug

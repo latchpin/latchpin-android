@@ -13,7 +13,7 @@ import org.robolectric.RuntimeEnvironment
 class PrivacyTest {
     @Test fun debugInstallHasSeparateLatchpinIdentity() {
         val application = RuntimeEnvironment.getApplication()
-        assertEquals("app.latchpin.android.debug", application.packageName)
+        assertEquals("dev.latchpin.android.debug", application.packageName)
         assertEquals("app.latchpin.android.Latchpin", application.javaClass.superclass!!.name)
         assertEquals("app.latchpin.android.START", MonitorService.START)
         assertEquals("app.latchpin.android.STOP", MonitorService.STOP)

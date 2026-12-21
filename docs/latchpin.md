@@ -13,7 +13,7 @@ The replacement kit supersedes the earlier design handoffs. The original feature
 
 ## Application identity
 
-The Gradle project is Latchpin. The Kotlin namespace and release ID are `app.latchpin.android`. Development builds add `.debug` to the application ID only. Both variants use the same source code and separate Android sandboxes. No credentials, permissions or history are transferred from other installations. The Room schema archive follows the new namespace with no schema change.
+The Gradle project is Latchpin. The release ID is `dev.latchpin.android`. The Kotlin namespace remains `app.latchpin.android`. Development builds add `.debug` to the application ID only. Both variants use the same source code and separate Android sandboxes. No credentials, permissions or history are transferred from other installations. The Room schema archive keeps its original namespace.
 
 ## Verification limits
 

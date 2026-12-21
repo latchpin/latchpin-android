@@ -8,7 +8,7 @@ Open **Settings → Notification hub** to configure Android, ntfy and Matrix ind
 
 ## Instrument dashboard
 
-Release builds use `app.latchpin.android`. Debug builds use `app.latchpin.android.debug` and can be installed alongside release builds or earlier prototypes. A different application ID creates a separate installation. Permissions, event history, alert settings, Matrix sessions and device keys stay with the original installation. Set up each new installation independently, including a fresh Matrix sign-in and recipient verification. Keep the original installation until you have reviewed any data you need.
+Release builds use `dev.latchpin.android`. Debug builds use `dev.latchpin.android.debug` and can be installed alongside release builds or earlier prototypes. A different application ID creates a separate installation. Permissions, event history, alert settings, Matrix sessions and device keys stay with the original installation. Set up each new installation independently, including a fresh Matrix sign-in and recipient verification. Keep the original installation until you have reviewed any data you need.
 
 Latchpin follows system light and dark modes. See the [Pulse clasp handoff and verification notes](latchpin.md) for the design decisions, font notices and remaining checks.
 
@@ -17,6 +17,12 @@ The status card shows **Not monitoring**, **Setting baseline…** or **Monitorin
 ## Reference device
 
 The **Google Pixel 7** is the selected GrapheneOS reference phone. Physical smoke checks are separate from automated tests. Use the emulator for development. The project follows the feature map’s launch-version rule for the minimum, [Android 13 (API 33) on Pixel 7](https://support.google.com/pixelphone/answer/7158570?hl=en). It compiles against and targets [Android 17 (API 37)](https://developer.android.com/blog/posts/android-17-qpr-2-is-live-in-aosp). Monitoring uses a visible foreground notification on all supported versions and the [specialUse service type](https://developer.android.com/reference/android/content/pm/ServiceInfo#FOREGROUND_SERVICE_TYPE_SPECIAL_USE) on Android 14 and later.
+
+## Release identity and signing
+
+The installed package ID and Kotlin namespace have different jobs. Keep Kotlin classes, the instrumentation test class names, Room schema directory and coverage filters under `app.latchpin.android`. The emulator harness installs `dev.latchpin.android.debug` and runs `dev.latchpin.android.debug.test/androidx.test.runner.AndroidJUnitRunner`. Older fixture and field notes refer to the app IDs used at the time.
+
+Follow [offline signing on Tails](../SIGNING.md) for production. Build validates the unsigned package and transfer step. Use `bash tools/test-signing.sh` for a local disposable-key rehearsal with Build Tools and Expect available. Keep keys out of the repository, CI and transfer media.
 
 ## Run
 

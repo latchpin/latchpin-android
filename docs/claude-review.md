@@ -29,6 +29,8 @@ for i in range(1,514):
 db.commit()
 ```
 
+This historical fixture uses the 0.9-dev package ID. For current builds follow the [developer guide](development.md).
+
 With ADB explicitly scoped to that empty emulator, use run-as for app.latchpin.android.debug to create databases/ and copy the fixture as databases/events.db only if absent. Compare file checksums. Install 0.9-dev with adb install -r and its debug test APK. Run `adb -s EMULATOR_SERIAL shell am instrument -w -e seeded yes app.latchpin.android.debug.test/androidx.test.runner.AndroidJUnitRunner`. Never run this fixture on a real phone or an existing user profile.
 
 Observed the plaintext test fail before upgrade. After upgrade and on repeated launches all 13 emulator tests passed. All 513 entries and 512 receipts matched, including 384 pending. The legacy file was absent, the encrypted file lacked a plain SQLite header and the fixture text was absent from encrypted files inspected. A wrong wrapping key failed. A separate wrong SQLCipher password failed and the correct one reopened the row. No external delivery tested.

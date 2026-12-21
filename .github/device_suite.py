@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 
-APP = "app.latchpin.android.debug"
+APP = "dev.latchpin.android.debug"
 ROOT = Path(__file__).resolve().parents[1]
 
 

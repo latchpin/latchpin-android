@@ -42,3 +42,9 @@ google-services.json
 # Original design handoffs stay local
 /instrument-brand-kit.zip
 /latchpin-brand-kit.zip
+
+# Offline signing material must never enter the repository
+*.p12
+*.pfx
+*.pk8
+*.key

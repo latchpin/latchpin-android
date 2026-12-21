@@ -2,6 +2,9 @@
 
 ## 1.0.0-rc1 · Build 16
 
+- Changed the release and debug IDs to `dev.latchpin.android` and `dev.latchpin.android.debug` in preparation for F-Droid. Earlier builds, including RC1 artifacts made before this change, use separate storage. Check the package ID as well as the version.
+- Added an [offline signing guide](SIGNING.md) and command-line tools for staging APKs, generating and checking a key, signing and verifying releases.
+
 - Monitoring stays off while Latchpin checks or queues a switch to an earlier history. Restart Latchpin to complete the switch. This keeps an unexpected restart from separating an active session from its history and pending alerts.
 - When a previously initialized encrypted history opens successfully and the old database is gone, Latchpin cleans up leftover SQLite journals, write-ahead logs and migration scratch files.
 - ntfy attachment headers replace unsupported characters with question marks. Text-only messages still use UTF-8.

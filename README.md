@@ -77,6 +77,12 @@ Removing the Android screen lock ends monitoring. If you dismiss the monitoring 
 
 Stopping clears live previews and incomplete recordings. Completed attachments can remain in memory or in notifications. Stopping can't recall anything already sent.
 
+## Installation and updates
+
+Release APKs use `dev.latchpin.android`. Debug APKs use `dev.latchpin.android.debug`. Earlier builds under `app.latchpin.android` or its debug variant stay installed separately. Their history and alert credentials stay in the old app. Keep it installed until you’ve reviewed your data and set up the new app. If both launchers look alike, check the package ID before monitoring.
+
+Maintainers can follow the [offline Tails signing guide](SIGNING.md) to prepare, sign and verify release APKs. GitHub Actions provides an unsigned release artifact for comparison.
+
 ## Build from source
 
 Open the project in Android Studio with JDK 21, Android SDK Platform 37.0, and Build Tools 36.0.0 installed. Run the `app` configuration on an Android 13+ emulator, or build the debug APK from the project root.

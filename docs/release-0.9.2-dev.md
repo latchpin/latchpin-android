@@ -23,6 +23,8 @@ A black image can mean darkness, an obstructed lens or a privacy control that su
 
 ## Installing the preview
 
+These steps apply to the historical package ID. See the [current IDs](development.md#instrument-dashboard) before installing a newer version.
+
 Use **Latchpin-0.9.2-dev-debug.apk**. It is debug-signed and uses the same application ID and signing certificate as the 0.9.1-dev test build. Install over the existing app. If Android reports a signature conflict, keep the existing installation and data intact.
 
 For a two-phone test, assign distinct sensor names in **Settings → Notification hub**. Enable heartbeat photos only if you want images sent. Check the start messages, turn the lights off for at least 10 seconds, wait for a heartbeat, then turn the lights back on. Confirm that both phones remain armed and that each alert identifies its source.

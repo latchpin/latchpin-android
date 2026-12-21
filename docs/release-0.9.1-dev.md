@@ -24,6 +24,8 @@ Latchpin now encrypts its event history and pending alerts on the phone. You can
 
 ## Installation and recovery
 
+These steps apply to the historical package ID. See the [current IDs](development.md#instrument-dashboard) before installing a newer version.
+
 Use `Latchpin-0.9.1-dev-debug.apk` for testing. This is a debug-signed build with package ID `app.latchpin.android.debug`. Install it over an earlier debug build signed with the same certificate. If Android rejects the update, keep the existing installation and its data intact.
 
 If history is unavailable, reopen Latchpin and retry first. **Do not clear storage or start a separate history as a troubleshooting step.** A separate history keeps the previous files but leaves their events and pending alerts inaccessible in the new log. An interrupted database transaction can pause migration. Storage failure warnings are best effort and may be missed if the final stop record fails.

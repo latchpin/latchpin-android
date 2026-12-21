@@ -10,7 +10,7 @@ android {
     namespace = "app.latchpin.android"
     compileSdk = 37
     defaultConfig {
-        applicationId = "app.latchpin.android"
+        applicationId = "dev.latchpin.android"
         minSdk = 33 // Pixel 7 launch version (Android 13).
         targetSdk = 37
         versionCode = 16

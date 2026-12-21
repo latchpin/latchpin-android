@@ -84,9 +84,10 @@ The reviewed [commit](https://github.com/latchpin/latchpin-android/commit/0b74d6
 - [ ] Confirm the model names, responsibilities and human acceptance testing described in [AI usage](../AI_USAGE.md).
 - [ ] Complete [dependency and artwork review](dependencies.md), including native source provenance and notices for SQLCipher, Matrix Rust and JNA, and confirm branding rights.
 - [ ] Prepare public tagged source, descriptions, synthetic screenshots, icon, changelog and F-Droid metadata. Verify an independent F-Droid build from that tag and resolve submission issues.
-- [ ] Choose F-Droid signing or reproducible upstream signing. Pin workflow actions by commit before using CI artifacts for signing. Keep production keys and signing offline. For upstream signing, protect backups, publish the certificate fingerprint and verify reproducibility against the release tag.
-- [x] Rehearse the production application ID upgrade from build 13 to 14 on a disposable emulator with a test key. The original installation time was preserved.
-- [ ] Verify the final distribution certificate, installation and upgrade path. Debug and production packages have separate IDs. Review battery guidance, limitations and privacy disclosures before submission.
+- [x] Configure `dev.latchpin.android` and its separate debug ID. Add [offline developer signing on Tails](../SIGNING.md) and rehearse with disposable keys.
+- [ ] Confirm control of `latchpin.dev` before publication. Rehearse offline on Tails, generate the production identity, verify restored backups and publish the certificate fingerprint. Confirm upstream signing with F-Droid and reproduce the tagged APK independently. Keep production keys and signing offline. Pin workflow actions by commit before using CI artifacts for signing.
+- [x] Rehearse the former `app.latchpin.android` upgrade from build 13 to 14 on a disposable emulator with a test key. The original installation time was preserved.
+- [ ] Verify the final distribution certificate, fresh installation and subsequent upgrade within `dev.latchpin.android`. Debug and production packages have separate IDs. Review battery guidance, limitations and privacy disclosures before submission.
 
 See [F-Droid inclusion policy](https://f-droid.org/docs/Inclusion_Policy/) and [reproducible builds](https://f-droid.org/en/docs/Reproducible_Builds/).
 
