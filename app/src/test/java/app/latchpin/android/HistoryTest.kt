@@ -32,6 +32,22 @@ class HistoryTest {
         }
     }
 
+    @Test fun removesOnlyLegacySidecarsAfterVerifiedMigration() = runBlocking<Unit>(Dispatchers.IO) {
+        seed()
+        store().open().close()
+        val base = app.getDatabasePath("events.db").path
+        val orphans = listOf("-journal", "-wal", "-shm", ".recovery", ".recovery-journal",
+            ".recovery-wal", ".recovery-shm").map { java.io.File(base + it).apply { writeBytes(ByteArray(768) { 1 }) } }
+        val other = java.io.File(base + ".recovery-backup").apply { writeText("keep") }
+        val db = store().open()
+        try {
+            assertEquals(42L, db.timeline().latest()!!.id)
+            assertEquals("t", db.timeline().pending().single().ticket)
+        } finally { db.close() }
+        assertTrue(orphans.none { it.exists() })
+        assertEquals("keep", other.readText())
+    }
+
     @Test fun verifiesBothTablesAndReopensBeforeRemovingSource() = runBlocking<Unit>(Dispatchers.IO) {
         seed()
         repeat(2) {

@@ -62,13 +62,13 @@ class HubDeviceTest {
 
 
     @Test fun installedHistorySurvivesEncryption() {
+        org.junit.Assume.assumeTrue("Requires seeded migration from device_suite.py",
+            InstrumentationRegistry.getArguments().getString("seeded") == "yes")
         val dao = (app.applicationContext as Latchpin).timeline
         assertFalse("Plaintext database remains",app.getDatabasePath("events.db").exists())
         val file = app.getDatabasePath("history.db")
         assertTrue(file.exists())
         assertFalse(file.inputStream().use { String(it.readNBytes(16)) }.startsWith("SQLite format"))
-        org.junit.Assume.assumeTrue("Requires seeded migration from device_suite.py",
-            InstrumentationRegistry.getArguments().getString("seeded") == "yes")
         for (candidate in file.parentFile!!.listFiles()!!.filter { it.name.startsWith("history.db") }) {
             assertFalse(String(candidate.readBytes(),Charsets.ISO_8859_1).contains("private-synthetic-"))
         }

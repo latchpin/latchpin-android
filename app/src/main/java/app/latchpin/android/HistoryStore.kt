@@ -121,7 +121,7 @@ internal class HistoryStore(
         val legacy = context.getDatabasePath(OLD)
         if (installed && file.length() == 0L) throw HistoryMissing()
         val journal = java.io.File(legacy.path + "-journal")
-        val hot = journal.length() > 512 && hasJournalHeader(journal)
+        val hot = legacy.exists() && journal.length() > 512 && hasJournalHeader(journal)
         if (legacy.exists()) {
             val bytes = legacy.length() + java.io.File(legacy.path + "-wal").length() + journal.length()
             if (android.os.StatFs(context.dataDir.path).availableBytes < 3 * bytes + 4_194_304)
@@ -178,7 +178,15 @@ internal class HistoryStore(
                 }
             }
             if (!installed) check(metadata.edit().putBoolean("ready",true).commit())
-            if (context.getDatabasePath(OLD).exists()) check(context.deleteDatabase(OLD))
+            if (legacy.exists()) check(context.deleteDatabase(OLD))
+            // A crash can interrupt deletion after SQLite removes the main file.
+            // Only clean known leftovers after a ready history opens successfully.
+            else if (installed) {
+                for (suffix in listOf("-journal", "-wal", "-shm", ".recovery", ".recovery-journal",
+                    ".recovery-wal", ".recovery-shm")) {
+                    java.nio.file.Files.deleteIfExists(java.io.File(legacy.path + suffix).toPath())
+                }
+            }
             return db
         } catch (error: Exception) {
             db.close()

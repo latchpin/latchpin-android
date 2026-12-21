@@ -133,6 +133,17 @@ class RemoteTest {
         assertEquals("",AlertHub(app,{secret}).sensorName)
     }
 
+    @Test fun ntfyAttachmentHeaderIsPrintableAscii() {
+        val bytes = byteArrayOf(7)
+        `when`(connection.outputStream).thenReturn(body)
+        `when`(connection.responseCode).thenReturn(200)
+        val row = event.copy(details="Δ 2 m/s²\r\nX-Test: café")
+        assertEquals("Accepted", publish(ntfy, job, row, bytes) { connection })
+        verify(connection).setRequestProperty("X-Message",
+            "1970-01-01T00:00:00Z - Front camera - ? 2 m/s???X-Test: caf?")
+        assertArrayEquals(bytes, body.toByteArray())
+    }
+
     @Test fun ntfyCameraUpload() {
         val bytes = byteArrayOf(1,2,3)
         `when`(connection.outputStream).thenReturn(body)

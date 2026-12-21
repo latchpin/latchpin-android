@@ -205,14 +205,28 @@ open class Latchpin : Application() {
 
     internal var selectEarlier: (String) -> Unit = { HistoryStore(this).requestReturn(it) }
 
+    // Authentication and Start arrive on the main thread. Block Start immediately,
+    // including while the serial writer is still verifying the selected history.
+    @Volatile private var selectingHistory = false
+
+    fun historyBlocksStart(): Boolean {
+        if (!selectingHistory && !getSharedPreferences("history-location", 0).contains("next")) return false
+        status.value = Status("Off · Restart Latchpin to finish switching history before monitoring")
+        return true
+    }
+
     fun requestReturn(file:String) {
+        if (sessionId != null || selectingHistory) return
+        selectingHistory = true
         writer.launch {
-            status.value = try {
+            val result = try {
                 selectEarlier(file)
                 Status("History selected. Restart Latchpin to switch logs.")
             } catch (_: Exception) {
                 Status("Earlier history unavailable. Current log unchanged.")
             }
+            status.value = result
+            selectingHistory = false
         }
     }
 

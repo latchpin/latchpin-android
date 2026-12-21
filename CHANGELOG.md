@@ -1,5 +1,12 @@
 # Latchpin changelog
 
+## 1.0.0-rc1 · Build 16
+
+- Monitoring stays off while Latchpin checks or queues a switch to an earlier history. Restart Latchpin to complete the switch. This keeps an unexpected restart from separating an active session from its history and pending alerts.
+- When a previously initialized encrypted history opens successfully and the old database is gone, Latchpin cleans up leftover SQLite journals, write-ahead logs and migration scratch files.
+- ntfy attachment headers replace unsupported characters with question marks. Text-only messages still use UTF-8.
+- The test harness checks the list of fixture-dependent tests against their declarations. The migration test checks its prerequisites before accessing history.
+
 ## 0.9.4-dev · Build 15
 
 - A delayed check no longer makes one continuous outage count as several interruptions.

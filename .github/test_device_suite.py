@@ -1,4 +1,5 @@
 """Regression tests for the device test harness. No device or credentials required."""
+import re
 import sqlite3
 import tempfile
 import unittest
@@ -24,6 +25,17 @@ class DeviceSuiteTest(unittest.TestCase):
                     ok.replace("CODE: 0", "CODE: -2"), ok.replace("CODE: -1", "CODE: 0")):
             with self.assertRaises(ValueError):
                 suite.verify(bad, expected)
+
+    def test_all_fixture_assumptions_are_first_and_in_negative_control(self):
+        gated = set()
+        for path in (suite.ROOT / "app/src/androidTest").rglob("*.kt"):
+            source = path.read_text()
+            methods = re.split(r"@Test\s+fun\s+(\w+)", source)
+            for name, body in zip(methods[1::2], methods[2::2]):
+                if "assumeTrue(" in body:
+                    gated.add("app.latchpin.android." + path.stem + "#" + name)
+                    self.assertRegex(body, r"^\(\)\s*(?:=\s*fixture\s*)?\{\s*org\.junit\.Assume\.assumeTrue\(")
+        self.assertEqual(suite.GATED, gated)
 
     def test_missing_fixture_arguments_must_report_assumptions(self):
         result = "".join(f"INSTRUMENTATION_STATUS: class={case.split('#')[0]}\n"

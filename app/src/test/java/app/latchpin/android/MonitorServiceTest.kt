@@ -129,6 +129,25 @@ class MonitorServiceTest {
         assertTrue(sensors.listeners.isEmpty())
     }
 
+    @Test fun pendingHistorySwitchRejectsQueuedStart() {
+        app.getSharedPreferences("history-location", 0).edit().putString("next", "old.db").commit()
+        command()
+        assertOff()
+        assertTrue(app.status.value.text.contains("Restart Latchpin"))
+        assertNull(app.sessionId)
+    }
+
+    @Test fun delayedHistoryApprovalCannotSwitchAnArmedSession() {
+        arm()
+        app.selectEarlier = { error("Should never select a history while armed") }
+        app.requestReturn("old.db")
+        val done = java.util.concurrent.CountDownLatch(1)
+        app.write { done.countDown() }
+        assertTrue(done.await(5, TimeUnit.SECONDS))
+        assertTrue(app.status.value.running)
+        command(MonitorService.STOP)
+    }
+
     @Test fun noSensor() {
         sensors.removeSensor(sensor)
         command()

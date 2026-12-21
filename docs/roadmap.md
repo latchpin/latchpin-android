@@ -2,7 +2,16 @@
 
 The distribution target is the main F-Droid repository. The [original feature map](haven-feature-map.txt) remains the historical plan. This roadmap records current priorities. Keep the five-metric coverage gate, test each change and use synthetic or emulator inputs during development. Broader physical tests can continue after release.
 
-**Next RC decision** — Review the 0.9.4-dev fixes and the remaining hardware and distribution risks. The [Pixel 7 recovery check](pixel-7-recovery-0.9.3.md) covered build 14 privacy switches. Build 15 camera regressions use synthetic inputs. Feature scope remains frozen. The maintainer handles long runs separately, without delaying RC preparation.
+**RC1 verification** — Feature scope remains frozen. The [Pixel 7 field record](pixel-7-recovery-0.9.3.md) covers build 14. Repeat the hardware checks on the candidate. The maintainer runs extended tests separately.
+
+## 1.0.0-rc1 · Build 16
+
+- [x] Review [build 15](https://github.com/latchpin/latchpin-android/commit/a619712a382ce44f1b06f595bc06c0ea46dd545bd5ac32e0066fe254f29c8214). Claude confirmed the four earlier fixes and recommended proceeding to RC1.
+- [x] **H1** Block Start during a history switch, including permission callbacks and queued service requests. Ignore a late history approval during monitoring. This prevents new overlapping sessions. It cannot reconstruct interruptions from an older build.
+- [x] **H2** Clean up known legacy database remnants after reopening a ready history. Verify the stored event and pending delivery survive.
+- [x] **T1** Check fixture prerequisites first and verify the negative controls cover the gated tests.
+- [x] **N1 and N2** Harden ntfy attachment headers and document strict camera validation during the countdown.
+- [ ] Before tagging, verify camera and mic recovery in one session on the Pixel. Check that motion continues when camera access is blocked, that one interruption produces no unstable warning and that both lenses recover. Check public notification visibility, lock-screen redaction and authenticated Stop. Record settings and any cases left unverified.
 
 ## Earlier overnight field check
 
@@ -58,7 +67,7 @@ See [release notes](release-0.9.2-dev.md) and [follow-up review brief](claude-re
 - [x] **R1 · Outage counting.** Preserve outage identity across pauses. Cover hard errors, near misses and the exact 15-minute window boundary.
 - [x] **R3 · Lock screen.** Supply a generic public notification during countdown and monitoring with no names, input details or actions. The full notification retains its authenticated Stop action.
 - [x] **R4 · Test integrity.** Require all seeded tests to pass. Separately omit the arguments and verify all three affected checks report skips.
-- [ ] Confirm actual lock-screen redaction and Stop behavior on the Pixel. Review build 15 and the test evidence before tagging an RC.
+- [x] Complete the build 15 review. Physical notification checks carry forward to RC1.
 
 ### Build 14 review evidence
 

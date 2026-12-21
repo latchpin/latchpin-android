@@ -94,6 +94,24 @@ class RecoveryDeviceTest {
         upgraded.close()
     }
 
+    @Test fun orphanedLegacyFilesRemovedWithoutChangingEncryptedHistory() = fixture {
+        val db = HistoryStore(context).open()
+        try {
+            db.timeline().enqueue(Entry("preserved", Kind.MOTION), mapOf(Target.LOCAL to "original"))
+        } finally { db.close() }
+        val files = listOf("-wal", "-shm", "-journal", ".recovery", ".recovery-journal").map {
+            java.io.File(app.getDatabasePath(legacy).path + it).apply { writeBytes(ByteArray(768) { 1 }) }
+        }
+        try {
+            val next = HistoryStore(context).open()
+            try {
+                assertEquals("preserved", next.timeline().latest()!!.session)
+                assertEquals("original", next.timeline().pending().single().revision)
+                assertTrue(files.none { it.exists() })
+            } finally { next.close() }
+        } finally { files.forEach { it.delete() } }
+    }
+
     @Test fun damagedPageCannotTriggerDeletion() = fixture {
         val db=HistoryStore(context).open()
         db.timeline().append(Entry("before",Kind.STOP))
@@ -110,7 +128,6 @@ class RecoveryDeviceTest {
     }
 
     @Test fun interruptedRollbackUsesOnlyCommittedRows() = fixture {
-        // Rollback journal copied from an interrupted synthetic transaction by the replay script.
         org.junit.Assume.assumeTrue("Requires hot fixture from device_suite.py",
             InstrumentationRegistry.getArguments().getString("hot") == "yes")
         val file=app.getDatabasePath(legacy)

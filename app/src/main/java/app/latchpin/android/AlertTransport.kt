@@ -60,7 +60,7 @@ private fun request(
         if (route.token.isNotEmpty()) connection.setRequestProperty("Authorization", "Bearer ${route.token}")
         if (filename.isNotEmpty()) {
             connection.setRequestProperty("X-Filename", filename)
-            connection.setRequestProperty("X-Message", description.replace(" · ", " - "))
+            connection.setRequestProperty("X-Message", description.replace(" · ", " - ").replace(Regex("[^ -~]"), "?"))
         }
         connection.setFixedLengthStreamingMode(data.size)
         connection.outputStream.use { it.write(data) }

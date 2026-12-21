@@ -93,6 +93,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestStart() {
+        if (app.historyBlocksStart()) return
         if (!hasLock()) {
             app.status.value = Status("Off · Set an Android screen lock to protect Stop")
             return
@@ -124,6 +125,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun begin(inputs: Inputs) {
+        if (app.historyBlocksStart()) return
         if (!canNotify()) {
             app.status.value = Status("Off · Enable visible monitoring notifications")
             return

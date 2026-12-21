@@ -12,7 +12,7 @@ Leave the phone on a desk, plug it in, and start monitoring. If someone picks it
 
 Latchpin works offline on **Android 13 or later** and is designed with GrapheneOS in mind. Camera, microphone, and alerts are all off by default.
 
-> **0.9.4-dev · Early preview**
+> **1.0.0-rc1 · Release candidate**
 >
 > Latchpin is available to [build from source](#build-from-source). We're still testing how reliably it runs with the screen off and how much battery it uses overnight. Don't rely on it as your only alarm.
 
@@ -47,7 +47,7 @@ During an armed session Latchpin can retry a stalled camera setup or a dead micr
 
 If Android hides sensitive notifications on the lock screen, the public notification shows only that Latchpin is starting or monitoring. Check your lock-screen settings if you want to keep sensor names and status private.
 
-Short gaps and late checks after sleep get a grace period. Latchpin still requires the selected inputs to pass calibration before arming. Revoking a required permission, removing the screen lock, or losing the monitoring notification can still end the session.
+Short gaps and late checks after sleep get a grace period. Latchpin still requires the selected inputs to pass calibration before arming. A single unreadable camera frame during the countdown can cancel Start. Check camera access and try again. Revoking a required permission, removing the screen lock, or losing the monitoring notification can still end the session.
 
 Getting too many alerts? Raise **Alert margin** for movement and sound, or raise **Camera threshold** for visual changes. The camera threshold starts at 15%. If the room gets noisier, stop and start again to measure a new baseline.
 
@@ -71,7 +71,7 @@ Latchpin stores the event log privately on your phone. If you enable remote aler
 
 If you enable attachments, a camera alert can include a photo. A sound alert can include **15 seconds before and 15 seconds after** the trigger. Latchpin buffers audio during monitoring to capture those first 15 seconds.
 
-If history won’t open, keep app storage intact. Free space if requested and reopen Latchpin. If the database or key is missing, **Start new encrypted history** creates a separate log after authentication. Existing files stay on the phone. Old events and pending alerts are unavailable in the new log. If a previous history tracked by 0.9.2 becomes readable, select it in Settings and authenticate. The switch takes effect on a cold start. A lost key cannot be restored by Latchpin.
+If history won’t open, keep app storage intact. Free space if requested and reopen Latchpin. If the database or key is missing, **Start new encrypted history** creates a separate log after authentication. Existing files stay on the phone. Old events and pending alerts are unavailable in the new log. If a previous history tracked by 0.9.2 becomes readable, select it in Settings and authenticate. Monitoring stays off until Latchpin restarts and finishes the switch. If reopening still shows the restart prompt, force-stop Latchpin in Android settings while monitoring is off, then reopen it. Keep app storage intact. A lost key cannot be restored by Latchpin.
 
 Removing the Android screen lock ends monitoring. If you dismiss the monitoring notification, Latchpin tries to restore it and stops if it cannot. To stop deliberately, tap **Stop** and authenticate. If local storage fails while armed, Latchpin attempts a local warning and a text-only warning to each enabled remote destination.
 

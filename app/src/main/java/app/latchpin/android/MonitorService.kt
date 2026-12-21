@@ -221,6 +221,10 @@ class MonitorService : LifecycleService() {
             if (session == intent.getStringExtra("session")) finish()
         } else if (intent?.action == START && session == null && !app.failed && canNotify()) {
             try {
+                if (app.historyBlocksStart()) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 if (!getSystemService(KeyguardManager::class.java)!!.isDeviceSecure) {
                     finish("Off · Set an Android screen lock to protect Stop")
                     return START_NOT_STICKY

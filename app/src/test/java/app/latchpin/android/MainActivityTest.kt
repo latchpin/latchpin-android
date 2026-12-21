@@ -71,15 +71,55 @@ class MainActivityTest {
     }
 
     @Suppress("DEPRECATION") // Deliver the system result to the Activity Result registry.
-    private fun permission(granted: Boolean) {
+    private fun permission(granted: Boolean, beforeResult: () -> Unit = {}) {
         shadowOf(app).denyPermissions(POST_NOTIFICATIONS)
         start()
         ui.runOnIdle {
             val request = shadowOf(ui.activity).lastRequestedPermission
             assertEquals(POST_NOTIFICATIONS, request.requestedPermissions.single())
             val result = if (granted) PackageManager.PERMISSION_GRANTED else PackageManager.PERMISSION_DENIED
+            beforeResult()
             ui.activity.onRequestPermissionsResult(request.requestCode, request.requestedPermissions, intArrayOf(result))
         }
+    }
+
+    private fun queueHistory() {
+        app.getSharedPreferences("history-location", 0).edit().putString("next", "old.db").commit()
+    }
+
+    private fun assertSwitchBlocked() {
+        assertNull(shadowOf(app).nextStartedService)
+        assertFalse(app.status.value.running)
+        ui.onNodeWithText("Off · Restart Latchpin to finish switching history before monitoring").assertExists()
+    }
+
+    @Test fun pendingHistorySwitchBlocksStart() {
+        queueHistory()
+        start()
+        assertSwitchBlocked()
+    }
+
+    @Test fun pendingHistorySwitchBlocksPermissionCallback() {
+        permission(true) { queueHistory() }
+        assertSwitchBlocked()
+    }
+
+    @Test fun pendingHistorySwitchBlocksStartWhileWriterIsBusy() {
+        val release = java.util.concurrent.CountDownLatch(1)
+        val application = app
+        application.selectEarlier = {
+            check(release.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            error("Unreadable archive")
+        }
+        try {
+            application.requestReturn("old.db")
+            application.requestReturn("duplicate.db")
+            start()
+            assertSwitchBlocked()
+        } finally { release.countDown() }
+        ui.waitUntil(5000) { application.status.value.text.startsWith("Earlier history unavailable") }
+        start()
+        assertEquals(MonitorService.START, shadowOf(app).nextStartedService.action)
     }
 
     @Test fun denied() {
