@@ -24,15 +24,15 @@ import kotlin.math.roundToInt
 /** Main-thread only. One thumbnail per visible feed and one peak RMS reading per second. */
 class LivePanel {
     var visible = false
+    val dark = mutableStateMapOf<Lens, Boolean>()
     val frames = mutableStateMapOf<Lens, Bitmap>()
     private var second = 0L
     var levels by mutableStateOf(List<Float?>(30) { null })
         private set
 
-    fun preview(lens: Lens, image: ImageProxy?) {
-        if (image == null) {
-            frames.remove(lens)
-        } else if (visible) {
+    fun preview(lens: Lens, image: ImageProxy, isDark: Boolean) {
+        dark[lens] = isDark
+        if (visible) {
             val scale = 320f / maxOf(image.width, image.height)
             val transform = Matrix().apply {
                 setScale(scale, scale)
@@ -54,6 +54,7 @@ class LivePanel {
 
     fun clear() {
         frames.clear()
+        dark.clear()
         levels = List(30) { null }
     }
 }
@@ -71,7 +72,7 @@ fun Dashboard(live: LivePanel, status: Status) {
                 if (frame != null) Image(frame.asImageBitmap(), "$name live view", Modifier.matchParentSize())
                 Column(Modifier.fillMaxWidth().heightIn(min = 132.dp).padding(8.dp),
                     verticalArrangement = Arrangement.SpaceBetween) {
-                    val state = if (frame == null) "Waiting" else "Live"
+                    val state = if (frame == null) "Waiting" else if (live.dark[lens] == true) "Dark" else "Live"
                     Text("$name · $state", Modifier.background(colorResource(R.color.lp_preview)).padding(2.dp),
                         color = Color.White, style = MaterialTheme.typography.titleSmall)
                     Text(stringResource(R.string.lp_preview),

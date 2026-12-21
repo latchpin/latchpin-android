@@ -56,6 +56,9 @@ class MonitorService : LifecycleService() {
         return buildString {
             append("Active: ${inputs.label} · Internet ${connection.status}")
             if (battery in 0..100) append(" · Battery $battery%")
+            for (side in inputs.lens.feeds) {
+                if (app.live.dark[side] == true) append(" · ${side.label} · Dark")
+            }
             append(" · Motion/sound margin +${policy.margin}%")
             if (inputs.camera) append(" · Camera threshold ${triggers.getValue(inputs.lens.event).threshold.toInt()}%")
         }
@@ -81,6 +84,7 @@ class MonitorService : LifecycleService() {
         }
     }
     private var armedTime = 0L
+    private var nextPrune = 0L
     private fun destinations() = app.alerts.routes.value.mapValues { it.value.revision }
 
     private fun measurement(kind: Kind, value: Float, image: androidx.camera.core.ImageProxy? = null) {
@@ -128,9 +132,13 @@ class MonitorService : LifecycleService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
         if (intent?.action == STOP) {
-            finish()
+            if (session == intent.getStringExtra("session")) finish()
         } else if (intent?.action == START && session == null && !app.failed && canNotify()) {
             try {
+                if (!getSystemService(KeyguardManager::class.java)!!.isDeviceSecure) {
+                    finish("Off · Set an Android screen lock to protect Stop")
+                    return START_NOT_STICKY
+                }
                 inputs = Inputs(Lens.valueOf(intent.getStringExtra("lens") ?: "OFF"),
                     intent.getBooleanExtra("mic", false))
                 if (inputs.missing(this).isNotEmpty()) {
@@ -138,9 +146,10 @@ class MonitorService : LifecycleService() {
                     return START_NOT_STICKY
                 }
                 val margin = validMargin(intent.getIntExtra("margin", 5))
+                app.sessionId = UUID.randomUUID().toString()
                 show("Arming in 5 s")
                 startedAt = System.currentTimeMillis()
-                val id = UUID.randomUUID().toString()
+                val id = app.sessionId!!
                 session = id
                 app.write { append(Entry(id, Kind.START)) }
                 policy = MotionPolicy(SystemClock.elapsedRealtime(), margin)
@@ -211,7 +220,9 @@ class MonitorService : LifecycleService() {
             val remaining = policy.armAt - now
             val missing = camera?.missing(now)
             when {
-                !canNotify() || notifications.activeNotifications.none { it.id == NOTICE } ->
+                !getSystemService(KeyguardManager::class.java)!!.isDeviceSecure ->
+                    finish("Monitoring stopped · Android screen lock removed", "Android screen lock removed")
+                !canNotify() || !ensureVisible() ->
                     finish("Monitoring notification unavailable")
                 inputs.missing(this).isNotEmpty() -> finish("Sensor permission revoked")
                 remaining <= 0 && missing != null -> finish("No camera signal · ${missing.label}. Check camera access.")
@@ -242,6 +253,10 @@ class MonitorService : LifecycleService() {
                         if (routes.isNotEmpty()) app.record(Entry(id, Kind.ARMED, details=statusDetails()), routes)
                     } else if (remaining <= 0) {
                         checkInternet(id,now)
+                        if (now >= nextPrune) {
+                            app.prune()
+                            nextPrune = now + 3_600_000
+                        }
                         val due = beats.due(now - armedTime, app.alerts.routes.value)
                         if (due.isNotEmpty()) heartbeat(id,due)
                     }
@@ -253,12 +268,12 @@ class MonitorService : LifecycleService() {
     }
 
     @android.annotation.SuppressLint("MissingPermission") // canNotify() gates every post and checks channel visibility.
-    private fun show(text: String) {
-        if (shown == text) return
+    private fun show(text: String, refresh: Boolean = false) {
+        if (!refresh && shown == text) return
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE)
-        val stop = PendingIntent.getService(this, 0, Intent(this, MonitorService::class.java)
-            .setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
+        val stop = PendingIntent.getActivity(this, 1, Intent(this, StopActivity::class.java)
+            .putExtra("session",app.sessionId), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val monitoring = text == "Monitoring"
         val sharing = (inputs.camera && (app.alerts.wantsMedia(Source.CAMERA) || shares(Kind.PULSE_FRONT))) ||
             (inputs.mic && (app.alerts.wantsMedia(Source.SOUND) || shares(Kind.PULSE_AUDIO)))
@@ -290,11 +305,30 @@ class MonitorService : LifecycleService() {
         } else Status(text, true, inputs)
     }
 
-    private fun finish(reason: String? = null) {
+    private var awaitingPost = false
+    private fun ensureVisible(): Boolean {
+        if (notifications.activeNotifications.any { it.id == NOTICE }) {
+            awaitingPost = false
+            return true
+        }
+        if (awaitingPost) return false
+        // Android posts asynchronously. Allow one service tick for acknowledgement.
+        // Channel and permission loss remain immediate safety stops.
+        awaitingPost = true
+        return try {
+            show(shown, refresh = true)
+            awaitingPost = notifications.activeNotifications.none { it.id == NOTICE }
+            true
+        } catch (_: RuntimeException) {
+            false
+        }
+    }
+
+    private fun finish(reason: String? = null, detail: String? = null) {
         val id = session
         session = null
         if (id != null) {
-            val end = Entry(id, if (reason == null) Kind.STOP else Kind.UNAVAILABLE)
+            val end = Entry(id, if (reason == null) Kind.STOP else Kind.UNAVAILABLE, details = detail)
             if (powerReceiver != null) app.record(end, destinations()) else app.write { append(end) }
         }
         cleanup()
@@ -303,6 +337,7 @@ class MonitorService : LifecycleService() {
     }
 
     private fun cleanup() {
+        app.sessionId = null
         app.alerts.activeSession = null
         timer.removeCallbacksAndMessages(null)
         camera?.close()
@@ -315,6 +350,7 @@ class MonitorService : LifecycleService() {
         calibration = ""
         nextEvent.clear()
         shown = ""
+        awaitingPost = false
         startedAt = 0L
         sensor.stop()
         powerReceiver?.let { unregisterReceiver(it) }

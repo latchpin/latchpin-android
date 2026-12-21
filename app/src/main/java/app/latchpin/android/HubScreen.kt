@@ -44,6 +44,14 @@ fun HubScreen(hub: AlertHub, close: () -> Unit) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Notification hub", style = MaterialTheme.typography.headlineMedium)
             Field("Sensor name", sensorName) { sensorName = it }
+            val context = androidx.compose.ui.platform.LocalContext.current
+            TextButton(onClick = {
+                context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,context.packageName))
+            }) {
+                Glyph(R.drawable.ic_lp_notification)
+                Text("Notification settings")
+            }
             Detail("Optional. Shown on this phone and sent with every alert. Use a nickname like Hallway.")
             Detail("Each enabled destination gets start, stop and internet recovery messages, plus the events you choose. The ongoing monitoring notification stays separate.")
             Detail("Matrix requires end-to-end encryption. ntfy servers can read alerts and attachments. Recipients can retain copies.")

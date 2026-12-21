@@ -60,4 +60,48 @@ class HubDeviceTest {
         } finally { app.deleteDatabase(name) }
     }
 
+
+    @Test fun installedHistorySurvivesEncryption() {
+        val dao = (app.applicationContext as Latchpin).timeline
+        assertFalse("Plaintext database remains",app.getDatabasePath("events.db").exists())
+        val file = app.getDatabasePath("history.db")
+        assertTrue(file.exists())
+        assertFalse(file.inputStream().use { String(it.readNBytes(16)) }.startsWith("SQLite format"))
+        if (InstrumentationRegistry.getArguments().getString("seeded") == "yes") {
+            for (candidate in file.parentFile!!.listFiles()!!.filter { it.name.startsWith("history.db") }) {
+                assertFalse(String(candidate.readBytes(),Charsets.ISO_8859_1).contains("private-synthetic-"))
+            }
+            // The wrong wrapping key must fail before opening or replacing the installed history.
+            val wrong = javax.crypto.spec.SecretKeySpec(ByteArray(32){77},"AES")
+            assertThrows(java.security.GeneralSecurityException::class.java) {
+                HistoryStore(app,{_,_->wrong}).open()
+            }
+            repeat(513) { i ->
+                val n=i+1
+                assertEquals(Entry("upgrade-test",if(n==513) Kind.STOP else Kind.MOTION,100L+n,
+                    id=n.toLong(),details="private-synthetic-$n"),dao.event(n.toLong()))
+                if (n<513) assertEquals(Delivery(n.toLong(),Target.LOCAL,"old",Kind.MOTION,
+                    "test-$n",listOf("Queued","Retry","Failed","Posted")[n%4]),dao.delivery("test-$n"))
+            }
+            assertEquals(384,dao.pending().size)
+        }
+    }
+
+
+    @Test fun wrongDatabasePassphraseDoesNotReplaceAnEncryptedFile() {
+        System.loadLibrary("sqlcipher")
+        val name = "wrong-key-test.db"
+        fun open(key:Byte) = Room.databaseBuilder(app,EventDatabase::class.java,name)
+            .openHelperFactory(net.zetetic.database.sqlcipher.SupportOpenHelperFactory(ByteArray(32){key}))
+            .build()
+        try {
+            val first = open(23)
+            try { first.timeline().append(Entry("sealed",Kind.STOP,111)) } finally { first.close() }
+            val wrong = open(32)
+            try { assertThrows(Exception::class.java) { wrong.timeline().latest() } } finally { wrong.close() }
+            val next = open(23)
+            try { assertEquals("sealed",next.timeline().latest()?.session) } finally { next.close() }
+        } finally { app.deleteDatabase(name) }
+    }
+
 }

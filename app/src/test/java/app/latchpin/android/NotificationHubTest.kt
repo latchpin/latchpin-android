@@ -15,6 +15,9 @@ import org.robolectric.Shadows.shadowOf
 @RunWith(RobolectricTestRunner::class)
 class NotificationHubTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+    @org.junit.Before fun completeIntro() {
+        ui.onNodeWithText("Continue").performScrollTo().performClick()
+    }
     private val app get() = ui.activity.application as Latchpin
     private val manager get() = app.getSystemService(NotificationManager::class.java)!!
 
@@ -82,6 +85,9 @@ class NotificationHubTest {
         assertEquals("Latchpin events", manager.getNotificationChannel("events").name)
         assertEquals("Latchpin event", alert.notification.extras.getString(Notification.EXTRA_TITLE))
         assertEquals(Notification.VISIBILITY_PRIVATE, alert.notification.visibility)
+        assertNotNull(alert.notification.publicVersion)
+        assertNull(alert.notification.publicVersion.extras.getString(Notification.EXTRA_TEXT))
+        assertNull(alert.notification.publicVersion.actions)
         assertTrue(alert.notification.extras.getString(Notification.EXTRA_TEXT)!!.contains("Device motion"))
         assertFalse(app.status.value.running)
         ui.waitUntil(5000) { ui.onAllNodesWithText("Android · Posted", substring = true).fetchSemanticsNodes().isNotEmpty() }

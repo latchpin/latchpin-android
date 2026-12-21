@@ -78,6 +78,7 @@ class AlertTest {
     @Test fun messageTypesAndChangingSettingsCancelQueuedJobs() {
         assertTrue(entry.copy(kind=Kind.CAMERA).message().contains("Camera"))
         assertTrue(entry.copy(kind=Kind.UNAVAILABLE).message().contains("stopped"))
+        assertTrue(entry.copy(kind=Kind.UNAVAILABLE,details="Android screen lock removed").message().endsWith("Monitoring stopped · Android screen lock removed"))
         assertTrue(entry.copy(kind=Kind.ARMED).message().contains("started"))
         assertTrue(entry.copy(kind=Kind.STOP).message().contains("stopped"))
         val hub = app.alerts

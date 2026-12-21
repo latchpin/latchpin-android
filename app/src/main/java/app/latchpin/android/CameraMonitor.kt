@@ -15,7 +15,7 @@ import kotlin.math.abs
 class CameraMonitor(
     private val changed: (Float, ImageProxy) -> Unit,
     private val unavailable: () -> Unit,
-    private val preview: (ImageProxy?) -> Unit
+    private val preview: (ImageProxy, Boolean) -> Unit
 ) : ImageAnalysis.Analyzer {
     val analysis = ImageAnalysis.Builder()
         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
@@ -36,13 +36,8 @@ class CameraMonitor(
                 val y = index / 32 * image.height / 24
                 buffer.get(y * plane.rowStride + x * plane.pixelStride).toInt() and 255
             }
-            // Blank feeds (including privacy switches) must not become motion events.
-            if (grid.all { it <= 16 }) {
-                previous = null
-                preview(null)
-                return
-            }
-            preview(image)
+            // Darkness describes the image, not whether the camera delivered a frame.
+            preview(image, grid.all { it <= 16 })
             lastSignal = now
             val old = previous
             previous = grid
@@ -77,7 +72,7 @@ class CameraSession(
     private val feeds = lens.feeds.associateWith { side ->
         val kind = side.event
         CameraMonitor({ value, image -> changed(kind, value, image) }, { unavailable("${side.label} unavailable") }) {
-            live.preview(side, it)
+            image, dark -> live.preview(side, image, dark)
         }
     }
 

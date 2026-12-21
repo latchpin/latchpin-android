@@ -1,6 +1,6 @@
-# Notification hub · 0.8-dev
+# Notification hub · 0.9.2-dev
 
-Open **Settings → Notification hub** while Latchpin is off. Turn on any combination of Android alerts, ntfy and Matrix. Each destination has independent switches for device motion, camera, sound and power. Choose at least one event type. All destinations, attachments and heartbeats start disabled. Save changes before starting. Back discards edits. The controls do not start a session or grant sensor access.
+Open **Settings → Notification hub** while Latchpin is off. It is the first menu item. **Notification settings** inside the hub opens Android’s controls. Turn on any combination of Android alerts, ntfy and Matrix. Each destination has independent switches for device motion, camera, sound and power. Choose at least one event type. All destinations, attachments and heartbeats start disabled. Save changes before starting. Back discards edits. The controls do not start a session or grant sensor access.
 
 ## Sensor name
 
@@ -10,11 +10,11 @@ Use up to 32 printable ASCII characters so the name also works in ntfy attachmen
 
 ## Destinations
 
-- **Android alerts** posts private-visibility event notifications on the Latchpin events channel. The low-importance Monitoring status channel and its direct Stop action remain separate. Android determines sounds, vibration, lock-screen visibility, and whether the recipient sees the event.
+- **Android alerts** posts private-visibility event notifications on the Latchpin events channel. The low-importance Monitoring status channel and its authenticated Stop action remain separate. Android determines sounds, vibration, lock-screen visibility, and whether the recipient sees the event.
 - **ntfy** requires an HTTPS server origin and a topic. Use an access-controlled topic and a narrowly scoped publish token. A token is optional for servers permitting anonymous publishing. Latchpin uses [ntfy HTTP publishing](https://docs.ntfy.sh/publish/) and sends binaries as named attachments. Server attachment support, limits and retention apply.
 - **Matrix** sends only encrypted room messages and encrypted attachments. See [Matrix setup](#matrix-setup). Previously configured 0.5 Matrix routes are disabled on upgrade. Saving settings replaces those old credentials. Old queued deliveries cannot use a new route.
 
-Use origins without path prefixes. Changing the server clears the token in the draft. Saving a disabled destination deletes its configuration. Android Keystore protects the stored remote configuration with AES-GCM. The local event database is still not encrypted at application level. Remote requests use HTTPS, reject redirects and require Network access on GrapheneOS. No server is preconfigured.
+Use origins without path prefixes. Changing the server clears the token in the draft. Saving a disabled destination deletes its configuration. Android Keystore protects the stored remote configuration with AES-GCM. SQLCipher encrypts local events and delivery records. Pending work survives migration, but media held only in memory cannot survive a process restart. Remote requests use HTTPS, reject redirects and require Network access on GrapheneOS. No server is preconfigured.
 
 **ntfy is a separate opt-in route and is readable by its server.** For encrypted remote delivery only, leave ntfy disabled. Failed Matrix attempts never switch channels or use plaintext. Local Android alerts follow device notification settings. Recipients can retain or forward content. Use only with informed consent. The original security and physical-device gates remain open.
 
@@ -69,9 +69,15 @@ Each check-in starts with a status message. Audio uses the preceding 30 seconds 
 
 Every enabled destination gets a start message after calibration succeeds and a stop message on a normal Stop or known monitoring failure. Cancelling the countdown sends neither. Force-stop, reboot, abrupt power loss and OS termination can prevent a final notification. Power events mean a charger connection or disconnection observed by Android while armed.
 
+A local log failure while armed stops capture. A one-shot stop warning bypasses the broken queue. Android uses the monitoring channel if optional event notifications are off. Enabled remote routes receive a text-only attempt using the same configured protocol. Changed routes are skipped. Matrix encryption failures never fall back to plaintext. The warning has no durable retry or receipt. Connectivity, OS termination or a blocked channel can prevent delivery.
+
+Android receives a generic public version of event notifications without sensor name, details, actions or media. Device settings can still allow full private content on the lock screen. Hide sensitive notifications in Android if required.
+
 Messages include a UTC trigger timestamp, sensor or lifecycle event, and acceleration delta for motion. Separate front and rear events name the lens. A heartbeat is optional per destination, defaults to 60 minutes and accepts 1–1440 minutes. Its interval starts after calibration. It uses elapsed time and skips missed intervals. It is best effort while the monitoring process runs. There is no independent missed-heartbeat receiver.
 
 Enable **Include photos and audio** separately on each destination. Also select the relevant camera or microphone for that session. A qualifying frame produces a rotated JPEG from the triggering camera. Microphone alerts use 16 kHz mono 16-bit PCM in a WAV file. Overlapping windows share a rolling memory buffer. Each complete clip contains 240,000 samples up to the trigger and 240,000 after it. Delivery waits for the second half. Insufficient history, interrupted capture or image conversion failure falls back to event text. No samples are collected before Start or after Stop.
+
+A very dark camera continues producing frames. Darkness transitions can trigger the usual change threshold. Camera attachments and scheduled photos may be black. No camera pixels are synthesized to replace missing input.
 
 The notification shows a picture or a Play clip action for local media. The ten most recent completed attachments are available in app memory until eviction or process exit. Stop clears live previews, chart and incomplete recording buffers. It cannot recall posted notifications or data already transferred. No attachment bytes are stored in Room or external files. Use the app only on a trusted device.
 

@@ -93,6 +93,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestStart() {
+        if (!hasLock()) {
+            app.status.value = Status("Off · Set an Android screen lock to protect Stop")
+            return
+        }
         val unavailable = when {
             selected.lens == Lens.BOTH && !packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_CONCURRENT) ->
                 "Dual cameras unsupported. Choose one camera."
@@ -125,7 +129,9 @@ class MainActivity : ComponentActivity() {
             return
         }
         try {
-            startForegroundService(Intent(this, MonitorService::class.java).setAction(MonitorService.START)
+            // Started from a visible activity. The service promotes itself before
+            // touching sensors, after rechecking permissions and the device lock.
+            startService(Intent(this, MonitorService::class.java).setAction(MonitorService.START)
                 .putExtra("lens", inputs.lens.name).putExtra("mic", inputs.mic).putExtra("margin", margin)
                 .putExtra(CAMERA_PERCENT_KEY, cameraPercent))
             selected = Inputs()
@@ -144,6 +150,19 @@ class MainActivity : ComponentActivity() {
             val entries by app.entries.collectAsStateWithLifecycle(emptyList())
             LatchpinTheme {
                 Surface(Modifier.fillMaxSize()) {
+                    var privacy by rememberSaveable { mutableStateOf(false) }
+                    var welcome by remember { mutableStateOf(!getPreferences(MODE_PRIVATE).getBoolean("welcome",false)) }
+                    if (privacy) {
+                        PrivacyPage { privacy = false }
+                        return@Surface
+                    }
+                    if (welcome) {
+                        Welcome({ privacy = true }) {
+                            getPreferences(MODE_PRIVATE).edit { putBoolean("welcome",true) }
+                            welcome = false
+                        }
+                        return@Surface
+                    }
                     var inventory by rememberSaveable { mutableStateOf(false) }
                     var hub by remember { mutableStateOf(false) }
                     if (hub) {
@@ -173,23 +192,20 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                                 if (settings && !status.running) Panel {
-                                    TextButton(onClick = { inventory = true; settings = false }) { Text("Sensor inventory") }
-                                    TextButton(onClick = {
-                                        startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                            .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
-                                    }) {
-                                        Glyph(R.drawable.ic_lp_notification)
-                                        Text("Notification settings")
-                                    }
-                                    BatteryGuidance()
                                     TextButton(onClick = { hub = true; settings = false }) { Text("Notification hub") }
+                                    TextButton(onClick = { inventory = true; settings = false }) { Text("Sensor inventory") }
+                                    BatteryGuidance()
+                                    RetentionMenu(app,this@MainActivity)
+                                    TextButton(onClick = { privacy = true; settings = false }) { Text("Privacy policy") }
                                 }
                                 StatusCard(status, entries.firstOrNull(), !app.failed) {
                                     settings = false
-                                    if (status.running) startService(Intent(this@MainActivity,
-                                        MonitorService::class.java).setAction(MonitorService.STOP))
+                                    if (status.running) startActivity(Intent(this@MainActivity,
+                                        StopActivity::class.java).putExtra("session",app.sessionId))
                                     else requestStart()
                                 }
+                                val recoverable by app.recovery.collectAsStateWithLifecycle()
+                                if (recoverable) RecoveryPanel(app,this@MainActivity)
                                 Dashboard(app.live, status)
                                 Sensors(status)
                                 Panel {
@@ -416,7 +432,7 @@ private fun EventRow(row: Entry, format: DateFormat) {
             Kind.AUDIO -> "Sound · %.1f dBFS · threshold %.1f dBFS".format(row.delta, row.threshold)
             Kind.STOP -> "Stopped"
             Kind.INTERRUPTED -> "Monitoring ended unexpectedly · detected"
-            Kind.UNAVAILABLE -> "Stopped · sensor or notification unavailable"
+            Kind.UNAVAILABLE -> "Stopped · " + (row.details ?: "sensor or notification unavailable")
         }, style = MaterialTheme.typography.bodyMedium)
     }
 }

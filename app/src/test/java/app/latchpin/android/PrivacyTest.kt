@@ -14,7 +14,7 @@ class PrivacyTest {
     @Test fun debugInstallHasSeparateLatchpinIdentity() {
         val application = RuntimeEnvironment.getApplication()
         assertEquals("app.latchpin.android.debug", application.packageName)
-        assertEquals("app.latchpin.android.Latchpin", application.javaClass.name)
+        assertEquals("app.latchpin.android.Latchpin", application.javaClass.superclass!!.name)
         assertEquals("app.latchpin.android.START", MonitorService.START)
         assertEquals("app.latchpin.android.STOP", MonitorService.STOP)
     }
@@ -32,6 +32,7 @@ class PrivacyTest {
         val info = app.packageManager.getPackageInfo(app.packageName,
             PackageManager.PackageInfoFlags.of(flags.toLong()))
         assertEquals(setOf(
+            "android.permission.USE_BIOMETRIC",
             "android.permission.POST_NOTIFICATIONS",
             "android.permission.INTERNET",
             "android.permission.ACCESS_NETWORK_STATE",
@@ -54,4 +55,19 @@ class PrivacyTest {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE, monitor.foregroundServiceType)
         assertFalse(monitor.directBootAware)
     }
+
+    @Test fun preferencesNeverTransferWithoutTheirKeys() {
+        val xml=RuntimeEnvironment.getApplication().resources.getXml(R.xml.extraction)
+        val excluded=mutableListOf<String>()
+        xml.use {
+            while (it.next()!=org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+                if (it.eventType==2 && it.name=="exclude" && it.getAttributeValue(null,"path")==".")
+                    excluded.add(it.getAttributeValue(null,"domain"))
+            }
+        }
+        assertEquals(2,excluded.count { it=="sharedpref" })
+        assertEquals(2,excluded.count { it=="database" })
+
+    }
+
 }

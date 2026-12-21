@@ -174,6 +174,7 @@ class RemoteTest {
                 gen.`when`<KeyGenerator> { KeyGenerator.getInstance("AES","AndroidKeyStore") }.thenReturn(generator)
                 assertSame(secret,deviceKey())
                 assertSame(secret,deviceKey())
+                assertThrows(java.security.UnrecoverableKeyException::class.java) { keystoreKey("missing",false) }
             }
         }
     }
@@ -205,4 +206,28 @@ class RemoteTest {
         val factory = org.robolectric.util.ReflectionHelpers.getField<(String)->HttpsURLConnection>(app.alerts,"open")
         assertEquals("example.invalid",factory("https://example.invalid").url.host)
     }
+
+    @Test fun emergencyAlertHonorsCurrentRouteRevisionAndNeverDowngradesMatrix() {
+        val hub = AlertHub(app,{secret}) { url ->
+            check(url.startsWith("https://push.example.org/"))
+            connection
+        }
+        val notice=Entry("a",Kind.STOP,0,details="local storage unavailable")
+        val secure=matrix.copy(server="https://matrix.example.org",receiver="@me:server.org", device="ABC", fingerprint="a".repeat(43))
+        hub.save(mapOf(Target.NTFY to ntfy,Target.MATRIX to secure))
+        hub.sendFailure(Target.NTFY,ntfy,notice)
+        verifyNoInteractions(connection)
+        hub.sendFailure(Target.MATRIX,hub.routes.value.getValue(Target.MATRIX),notice)
+        assertTrue(hub.matrixStatus.value.second.startsWith("Matrix blocked"))
+        verifyNoInteractions(connection)
+        `when`(connection.outputStream).thenReturn(body)
+        `when`(connection.responseCode).thenReturn(200)
+        val saved=hub.routes.value.getValue(Target.NTFY)
+        hub.sendFailure(Target.NTFY,saved,notice)
+        assertTrue(body.toString().contains("local storage unavailable"))
+        `when`(connection.outputStream).thenThrow(java.io.IOException())
+        hub.sendFailure(Target.NTFY,saved,notice)
+        verify(connection,times(2)).disconnect()
+    }
+
 }

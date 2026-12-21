@@ -13,12 +13,18 @@ android {
         applicationId = "app.latchpin.android"
         minSdk = 33 // Pixel 7 launch version (Android 13).
         targetSdk = 37
-        versionCode = 10
+        versionCode = 13
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionName = "0.8-dev"
+        versionName = "0.9.2-dev"
+    }
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
     }
     buildTypes {
         debug { applicationIdSuffix = ".debug" }
+        // The same source archive should build identically without a local Git checkout.
+        release { vcsInfo.include = false }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -38,6 +44,7 @@ dependencies {
     implementation(libs.material)
     implementation(libs.lifecycle)
     implementation(libs.room)
+    implementation(libs.sqlcipher)
     implementation(libs.matrixcrypto)
     ksp(libs.compiler)
     testImplementation(libs.junit)

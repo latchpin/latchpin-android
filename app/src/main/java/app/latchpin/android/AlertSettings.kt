@@ -10,15 +10,19 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-private const val ALIAS = "Latchpin.alerts"
+internal const val ALIAS = "Latchpin.alerts"
 
-fun deviceKey(): SecretKey {
+fun deviceKey(): SecretKey = keystoreKey(ALIAS, true)
+
+@Synchronized
+internal fun keystoreKey(alias: String, create: Boolean): SecretKey {
     val store = KeyStore.getInstance("AndroidKeyStore")
     store.load(null)
-    val existing = store.getKey(ALIAS, null)
+    val existing = store.getKey(alias, null)
     if (existing != null) return existing as SecretKey
+    if (!create) throw HistoryKeyLost()
     val generator = KeyGenerator.getInstance("AES", "AndroidKeyStore")
-    generator.init(KeyGenParameterSpec.Builder(ALIAS,
+    generator.init(KeyGenParameterSpec.Builder(alias,
         KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
         .setBlockModes("GCM").setEncryptionPaddings("NoPadding").setKeySize(256).build())
     return generator.generateKey()

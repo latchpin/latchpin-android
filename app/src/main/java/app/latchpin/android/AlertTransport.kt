@@ -14,7 +14,7 @@ fun Entry.message(): String {
         Kind.HEARTBEAT -> "Monitoring is running"
         Kind.ARMED -> "Monitoring started"
         Kind.STOP -> "Monitoring stopped"
-        Kind.UNAVAILABLE -> "Monitoring stopped · input or notification unavailable"
+        Kind.UNAVAILABLE -> if (details == null) "Monitoring stopped · input or notification unavailable" else "Monitoring stopped"
         Kind.MOTION -> "Device motion · Δ %.2f m/s²".format(Locale.ROOT, delta)
         Kind.POWER_CONNECTED -> "Power connected"
         Kind.POWER_DISCONNECTED -> "Power disconnected"

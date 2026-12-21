@@ -82,19 +82,22 @@ data class Delivery(
 )
 
 @SuppressLint("MissingPermission") // Only posts when Android allows notifications.
-fun postLocal(context: Context, entry: Entry, media: ByteArray?, sensorName: String = ""): String {
+fun postLocal(context: Context, entry: Entry, media: ByteArray?, sensorName: String = "", channel: String = "events"): String {
     val manager = context.getSystemService(NotificationManager::class.java)!!
     manager.createNotificationChannel(NotificationChannel("events", context.getString(R.string.lp_events), NotificationManager.IMPORTANCE_DEFAULT))
     if (!manager.areNotificationsEnabled() ||
-        manager.getNotificationChannel("events").importance == NotificationManager.IMPORTANCE_NONE) return "Blocked"
+        manager.getNotificationChannel(channel).importance == NotificationManager.IMPORTANCE_NONE) return "Blocked"
     val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-    val notice = Notification.Builder(context, "events")
+    val notice = Notification.Builder(context, channel)
         .setSmallIcon(R.drawable.ic_stat_latchpin)
         .setColor(context.getColor(R.color.ic_launcher_foreground))
         .setContentTitle(context.getString(R.string.lp_event_title).withSensorName(sensorName))
         .setContentText(entry.message())
         .setWhen(entry.time)
         .setVisibility(Notification.VISIBILITY_PRIVATE)
+        .setPublicVersion(Notification.Builder(context, channel)
+            .setSmallIcon(R.drawable.ic_stat_latchpin)
+            .setContentTitle(context.getString(R.string.lp_event_title)).build())
         .setContentIntent(open)
         .setAutoCancel(true)
     if (entry.details != null) notice.setStyle(Notification.BigTextStyle().bigText(entry.message()))
@@ -224,11 +227,45 @@ class AlertHub(
         }
     }
 
+    // One best-effort status alert per route. Storage is broken, so do not touch Room,
+    // attach captured media or retry. Matrix always uses the same encrypted sender.
+    internal fun storageFailure(session: String) {
+        val event = Entry(session, Kind.STOP, details = "local storage unavailable")
+        for ((target, route) in mapOf(Target.LOCAL to Route()) + routes.value) {
+            workers.getValue(target).execute { sendFailure(target,route,event) }
+        }
+    }
+
+    internal fun sendFailure(target: Target, route: Route, event: Entry) {
+        if (target != Target.LOCAL && routes.value[target] != route) return
+        val job = Delivery(0,target,route.revision,event.kind)
+        try {
+            when (target) {
+                Target.LOCAL -> postLocal(app,event,null,sensorName,if (route.enabled) "events" else "monitor")
+                Target.MATRIX -> matrix(route,event,job.ticket,null)
+                Target.NTFY -> publish(route,job,event,null,sensorName,open)
+            }
+        } catch (_: Exception) {
+            // Never re-enter a broken outbox or fall back to another route.
+        }
+    }
+
     fun retry() {
         app.write { pending().forEach { dispatch(it) } }
     }
 
     fun deliver(log: Timeline, job: Delivery, attempt: Int = 0) {
+        try {
+            deliverFromOutbox(log,job,attempt)
+        } catch (_: android.database.sqlite.SQLiteDatabaseLockedException) {
+            // The durable pending job is still available for manual retry.
+        } catch (error: android.database.sqlite.SQLiteException) {
+            // Route database failures to the same serial shutdown path as event writes.
+            app.write { throw error }
+        }
+    }
+
+    private fun deliverFromOutbox(log: Timeline, job: Delivery, attempt: Int) {
         val current = log.delivery(job.ticket)
         if (current.state !in listOf("Queued", "Retry", "Failed")) return
         val event = log.event(job.entryId)

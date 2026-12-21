@@ -8,23 +8,23 @@ Leave the phone on a desk, plug it in, and start monitoring. If someone picks it
 
 Latchpin works offline on **Android 13 or later** and is designed with GrapheneOS in mind. Camera, microphone, and alerts are all off by default.
 
-> **0.8-dev · Early preview**
+> **0.9.2-dev · Early preview**
 >
 > Latchpin is available to [build from source](#build-from-source). We're still testing how reliably it runs with the screen off and how much battery it uses overnight. Don't rely on it as your only alarm.
 
 ## Try it in a minute
 
-You only need the phone and a charger. No account or network connection is required.
+Set up an Android screen lock first. Read the first-run privacy notice and tap **Continue**. This opens the dashboard without starting monitoring. No account or network connection is required.
 
 1. Plug in the phone. Leave the camera and microphone off.
 2. Tap **Start monitoring**. Allow notifications if Android asks, then tap Start again if needed. Latchpin needs a visible notification to run.
 3. Set the phone down and leave it still for five seconds. Latchpin uses the last two seconds to learn how much movement is normal.
 4. When you see **Monitoring**, unplug the charger. Look for **Power disconnected** and the battery level in the **Event log**.
-5. Tap **Stop monitoring** in the app or **Stop** in the notification. After a reboot, monitoring stays off until you start it again.
+5. Tap **Stop monitoring** in the app or **Stop** in the notification. Confirm with a strong biometric or your Android PIN, pattern or password. After a reboot, monitoring stays off until you start it again.
 
 ## Choose what to watch
 
-While monitoring is off, you can adjust sensitivity and choose extra inputs. Only use the cameras or microphone with everyone's consent.
+While monitoring is off, you can adjust sensitivity and choose extra inputs. Before deploying this sensor, review and comply with all applicable recording and surveillance laws, including any notice and consent requirements.
 
 | Input | What Latchpin detects |
 | --- | --- |
@@ -32,6 +32,8 @@ While monitoring is off, you can adjust sensitivity and choose extra inputs. Onl
 | Power | A charger being connected or disconnected. |
 | Camera | Changes between frames. Choose the front camera, rear camera, or both if your phone supports them together. Each event names the camera. |
 | Microphone | Sound above the background level. A live chart shows the last 30 seconds. |
+
+**Dark** means the camera is delivering a very dark image. It can still detect the lights turning on or off. An obstructed lens or system privacy control can look the same. Enabled camera photos can be black. See the [0.9.2 release notes](docs/release-0.9.2-dev.md).
 
 Getting too many alerts? Raise **Alert margin** for movement and sound, or raise **Camera threshold** for visual changes. The camera threshold starts at 15%. If the room gets noisier, stop and start again to measure a new baseline.
 
@@ -49,9 +51,15 @@ Turn on **Heartbeat** to receive regular status updates. **Heartbeat photos** an
 
 ## What stays on the phone?
 
-Latchpin stores the event log privately on your phone. If you enable remote alerts, the event details you select also go to those destinations. You can view the latest 200 entries. Older entries are kept, and the database has no extra layer of app-level encryption.
+Latchpin stores the event log privately on your phone. If you enable remote alerts, the event details you select also go to those destinations. You can view the latest 200 entries. SQLCipher encrypts the full log and delivery queue. Keep your screen lock and app data intact. Clearing storage, uninstalling or losing the key can permanently destroy access.
+
+**Settings → Event retention** defaults to **Keep forever**. A shorter period automatically expires older events after you authenticate. Active sessions are kept until they end. Pending and failed alerts can keep their events and closing records indefinitely. Check **Event retention** for a count of queued, retrying and failed alerts and **Notification hub** to retry. There is no manual delete. See **Settings → Privacy policy** for sharing details and offline licenses.
 
 If you enable attachments, a camera alert can include a photo. A sound alert can include **15 seconds before and 15 seconds after** the trigger. Latchpin buffers audio during monitoring to capture those first 15 seconds.
+
+If history won’t open, keep app storage intact. Free space if requested and reopen Latchpin. If the database or key is missing, **Start new encrypted history** creates a separate log after authentication. Existing files stay on the phone. Old events and pending alerts are unavailable in the new log. If a previous history tracked by 0.9.2 becomes readable, select it in Settings and authenticate. The switch takes effect on a cold start. A lost key cannot be restored by Latchpin.
+
+Removing the Android screen lock ends monitoring. If you dismiss the monitoring notification, Latchpin tries to restore it and stops if it cannot. To stop deliberately, tap **Stop** and authenticate. If local storage fails while armed, Latchpin attempts a local warning and a text-only warning to each enabled remote destination.
 
 Stopping clears live previews and incomplete recordings. Completed attachments can remain in memory or in notifications. Stopping can't recall anything already sent.
 
@@ -65,4 +73,4 @@ Open the project in Android Studio with JDK 21, Android SDK Platform 37.0, and B
 
 You'll find the app at `app/build/outputs/apk/debug/app-debug.apk`. Debug and release builds have separate settings, permissions, and event logs.
 
-For build checks, sensor calculations, and device tests, see the [developer guide](docs/development.md). See the proposed [roadmap to 1.0](docs/roadmap.md). The [original feature map](docs/haven-feature-map.txt) describes the inspiration from Haven and the longer-term plans. A project license hasn't been selected yet.
+For build checks, sensor calculations, and device tests, see the [developer guide](docs/development.md). See the proposed [roadmap to 1.0](docs/roadmap.md). The [original feature map](docs/haven-feature-map.txt) describes the inspiration from Haven and the longer-term plans. Latchpin’s original code is licensed under [GPL-3.0-only](LICENSE). See [dependency and asset notices](docs/dependencies.md).

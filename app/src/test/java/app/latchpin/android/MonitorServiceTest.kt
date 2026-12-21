@@ -36,11 +36,12 @@ class MonitorServiceTest {
 
     @Before fun setup() {
         sensors.addSensor(sensor)
+        shadowOf(app.getSystemService(KeyguardManager::class.java)!!).setIsDeviceSecure(true)
         shadowOf(notifications).setNotificationsEnabled(true)
     }
 
     private fun command(action: String? = MonitorService.START) {
-        val intent = action?.let { Intent(service, MonitorService::class.java).setAction(it) }
+        val intent = action?.let { Intent(service, MonitorService::class.java).setAction(it).putExtra("session",app.sessionId) }
         assertEquals(Service.START_NOT_STICKY, service.onStartCommand(intent, 0, 1))
     }
 
@@ -104,7 +105,10 @@ class MonitorServiceTest {
         sample(14f)
         tick()
         notice.actions.single().actionIntent.send()
-        command(shadowOf(app).nextStartedService.action)
+        assertEquals("app.latchpin.android.StopActivity",shadowOf(app).nextStartedActivity.component!!.className)
+        assertNull(shadowOf(app).nextStartedService)
+        assertTrue(app.status.value.running)
+        command(MonitorService.STOP)
         assertOff()
         controller.destroy()
         val rows = rows(3)
@@ -161,8 +165,8 @@ class MonitorServiceTest {
         notifications.cancel(1)
         notifications.notify(2, Notification.Builder(service, "monitor").build())
         tick()
-        assertFalse(app.status.value.running)
-        assertEquals(2, notifications.activeNotifications.single().id)
+        assertTrue(app.status.value.running)
+        assertEquals(setOf(1,2), notifications.activeNotifications.map { it.id }.toSet())
     }
 
     @Test fun unusableSamples() {
@@ -490,7 +494,7 @@ class MonitorServiceTest {
         tick(800)
         send(190)
         tick(250)
-        send(16) // blank privacy frame
+        send(16) // dark frame within cooldown
         tick(250)
         send(80)
         tick(500)
@@ -550,7 +554,7 @@ class MonitorServiceTest {
 
     @Test fun lostAndMalformedCameraInput() {
         var failed = false
-        val monitor = CameraMonitor({ _, _ -> fail("unexpected change") }, { failed = true }) { }
+        val monitor = CameraMonitor({ _, _ -> fail("unexpected change") }, { failed = true }) { _,_ -> }
         monitor.analyze(frame(75))
         assertFalse(monitor.stale(SystemClock.elapsedRealtime()))
         tick(5100)
@@ -571,6 +575,9 @@ class MonitorServiceTest {
         assertEquals("Arming in 4 s", notifications.activeNotifications.single().notification
             .extras.getString(Notification.EXTRA_TEXT))
         notifications.cancel(1)
+        tick()
+        assertTrue(app.status.value.running)
+        shadowOf(notifications).setNotificationsEnabled(false)
         tick()
         assertOff()
         assertEquals(Kind.UNAVAILABLE, rows(2).first().kind)
@@ -647,7 +654,7 @@ class MonitorServiceTest {
         assertEquals(15f, rows(3)[1].threshold!!, .001f)
         tick(250)
         rear.analyze(frame(16))
-        assertEquals(setOf(Lens.FRONT), app.live.frames.keys.toSet())
+        assertEquals(setOf(Lens.FRONT,Lens.REAR), app.live.frames.keys.toSet())
         command(MonitorService.STOP)
         verify(provider).unbindAll()
         front.analyze(frame(100))
@@ -999,4 +1006,155 @@ class MonitorServiceTest {
         assertNull(app.alerts.attachment(pulse.id))
     }
 
+
+    @Test fun staleOrUnconfirmedStopCannotEndCurrentSession() {
+        arm()
+        service.onStartCommand(Intent(MonitorService.STOP),0,1)
+        assertTrue(app.status.value.running)
+        service.onStartCommand(Intent(MonitorService.STOP).putExtra("session","old"),0,1)
+        assertTrue(app.status.value.running)
+        command(MonitorService.STOP)
+        assertOff()
+    }
+
+
+    @Test fun removingLockEndsCaptureEvenWhenArmed() {
+        arm()
+        shadowOf(app.getSystemService(KeyguardManager::class.java)!!).setIsDeviceSecure(false)
+        tick()
+        assertOff()
+        assertTrue(app.status.value.text.contains("screen lock"))
+        assertEquals("Android screen lock removed",rows(2).first().details)
+        command()
+        assertOff()
+    }
+
+    @Test fun failureSendsStandaloneWarningOnlyWhenArmed() {
+        app.alerts.save(mapOf(Target.LOCAL to Route(true)))
+        arm()
+        failWriter()
+        runBlocking { withTimeout(2000) {
+            while (notifications.activeNotifications.none { it.notification.extras.getString(Notification.EXTRA_TEXT)?.contains("local storage") == true }) delay(10)
+        } }
+        assertEquals("events",notifications.activeNotifications.single {it.tag=="latchpin-event-0"}.notification.channelId)
+        controller.destroy()
+    }
+
+
+    @Test fun failedRepostShutsDown() {
+        for (throws in listOf(true,false)) {
+            command()
+            notifications.cancel(1)
+            val mockManager = mock(NotificationManager::class.java)
+            val other = mock(android.service.notification.StatusBarNotification::class.java)
+            `when`(mockManager.activeNotifications).thenReturn(arrayOf(other))
+            if (throws) doThrow(SecurityException()).`when`(mockManager).notify(eq(1),any(Notification::class.java))
+            ReflectionHelpers.setField(service,"notifications\$delegate", lazy { mockManager })
+            tick()
+            if (!throws) tick()
+            assertFalse(app.status.value.running)
+            ReflectionHelpers.setField(service,"notifications\$delegate", lazy { notifications })
+        }
+    }
+
+
+    @Test fun fullDiskInDeliveryWorkerEndsSessionAndWarnsOnce() {
+        arm()
+        val job=Delivery(23,Target.LOCAL,"old",Kind.MOTION)
+        val disk=mock(Timeline::class.java)
+        `when`(disk.delivery(job.ticket)).thenThrow(android.database.sqlite.SQLiteFullException())
+        app.alerts.deliver(disk,job)
+        runBlocking { withTimeout(5000) {
+            while (!app.failed || notifications.activeNotifications.none { it.tag=="latchpin-event-0" }) {
+                looper.idle()
+                delay(10)
+            }
+        } }
+        assertTrue(app.status.value.text.contains("Free up storage"))
+        assertEquals(1,notifications.activeNotifications.count { it.tag=="latchpin-event-0" })
+        assertEquals("monitor",notifications.activeNotifications.single {it.tag=="latchpin-event-0"}.notification.channelId)
+        controller.destroy()
+    }
+
+
+    @Test fun blackFeedArmsKeepsSendingPhotosAndRecoversWithoutStoppingOtherInputs() {
+        app.alerts.save(mapOf(Target.LOCAL to Route(true,media=true,heartbeat=true,minutes=1,beatPhotos=true)))
+        val feeds=feeds(pair())
+        val front=feeds.getValue(CameraSelector.DEFAULT_FRONT_CAMERA)
+        val rear=feeds.getValue(CameraSelector.DEFAULT_BACK_CAMERA)
+        app.live.visible=true
+        tick(3000)
+        repeat(10) { sample(10f); tick(20) }
+        repeat(6) { front.analyze(frame(0)); rear.analyze(frame(100)); tick(250) }
+        tick(300)
+        assertTrue(app.status.value.running)
+        assertTrue(rows(2).first().details!!.contains("Front camera · Dark"))
+        repeat(62) {
+            sample(10f)
+            front.analyze(frame(0))
+            rear.analyze(frame(if(it<2) 100 else 16))
+            tick()
+        }
+        assertTrue(app.status.value.running)
+        val events=rows(6)
+        assertEquals(1,events.count { it.kind==Kind.REAR_CAMERA })
+        assertEquals(0,events.count { it.kind==Kind.FRONT_CAMERA })
+        val photo=events.single { it.kind==Kind.PULSE_FRONT }
+        runBlocking { withTimeout(5000) { while(app.alerts.attachment(photo.id)==null) delay(10) } }
+        assertTrue(photo.details!!.contains("Rear camera · Dark"))
+        front.analyze(frame(120))
+        assertEquals(Kind.FRONT_CAMERA,rows(7).first().kind)
+        shadowOf(app).denyPermissions("android.permission.CAMERA")
+        tick()
+        assertFalse(app.status.value.running)
+        assertTrue(app.live.frames.isEmpty())
+    }
+
+    @Test fun transientDeliveryLockDoesNotStopCapture() {
+        arm()
+        val job=Delivery(23,Target.LOCAL,"old",Kind.MOTION)
+        val disk=mock(Timeline::class.java)
+        `when`(disk.delivery(job.ticket)).thenThrow(android.database.sqlite.SQLiteDatabaseLockedException())
+        app.alerts.deliver(disk,job)
+        val barrier=java.util.concurrent.CountDownLatch(1)
+        app.write { barrier.countDown() }
+        assertTrue(barrier.await(2,TimeUnit.SECONDS))
+        assertTrue(app.status.value.running)
+        command(MonitorService.STOP)
+    }
+
+    @Test fun asynchronousRepostCanAppearOneTickLater() {
+        arm()
+        val manager=mock(NotificationManager::class.java)
+        val notice=notifications.activeNotifications.single()
+        `when`(manager.activeNotifications).thenReturn(emptyArray(),emptyArray(),arrayOf(notice))
+        ReflectionHelpers.setField(service,"notifications\$delegate",lazy { manager })
+        tick()
+        assertTrue(app.status.value.running)
+        tick()
+        assertTrue(app.status.value.running)
+        verify(manager,times(1)).notify(eq(1),any(Notification::class.java))
+        command(MonitorService.STOP)
+    }
+
+
+    @Test fun failedStopWriteStillWarnsAfterServiceCleanup() {
+        arm()
+        val held=java.util.concurrent.CountDownLatch(1)
+        app.write {
+            (app as TestLatchpin).db.openHelper.writableDatabase.execSQL(
+                "CREATE TRIGGER reject_end BEFORE INSERT ON Entry WHEN NEW.kind='STOP' BEGIN SELECT RAISE(ABORT,'full'); END")
+            held.await(3,TimeUnit.SECONDS)
+        }
+        command(MonitorService.STOP)
+        assertNull(app.alerts.activeSession)
+        held.countDown()
+        runBlocking { withTimeout(2500) {
+            while (notifications.activeNotifications.none { it.tag=="latchpin-event-0" }) {
+                looper.idle()
+                delay(10)
+            }
+        } }
+        assertTrue(app.failed)
+    }
 }

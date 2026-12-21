@@ -12,7 +12,7 @@ Release builds use `app.latchpin.android`. Debug builds use `app.latchpin.androi
 
 Latchpin follows system light and dark modes. See the [Pulse clasp handoff and verification notes](latchpin.md) for the design decisions, font notices and remaining checks.
 
-The status card shows **Not monitoring**, **Setting baseline…** or **Monitoring**. Stop is available throughout the countdown. Open the three-dot **Settings** menu while idle for sensor inventory, notification settings or battery guidance. The event card initially shows three rows. **See all** expands the recent query, limited to 200 entries. **Show latest** collapses it.
+The status card shows **Not monitoring**, **Setting baseline…** or **Monitoring**. Stop requires system authentication, including during the countdown. Open the three-dot **Settings** menu while idle for Notification hub (including Android notification settings), sensor inventory, retention, privacy or battery guidance. The event card initially shows three rows. **See all** expands the recent query, limited to 200 entries. **Show latest** collapses it.
 
 ## Reference device
 
@@ -69,7 +69,7 @@ Latchpin stops the entire session if readings are insufficient or the computed s
 
 Each input has an independent three-second cooldown. The timeline stores event kind, session, time, measurement and threshold. Optional alert attachments use a bounded memory cache and may be transmitted to enabled recipients. Each camera keeps a transient comparison grid and, while visible, a thumbnail in memory. The app does not alter OS indicators or privacy switches.
 
-Unavailable hardware, lost permission, a missing notification or a stale input stops the whole session. The watchdog checks once per second while the process runs. It rejects blank frames and zero-energy audio. Darkness or digital silence can also produce a no-signal stop. Android can kill the process on permission changes, in which case recovery uses the last committed event. No specific cause is inferred from an interruption.
+Unavailable hardware, lost permission, a missing notification or a stale input stops the whole session. The watchdog checks once per second while the process runs. It accepts delivered black frames, marks very dark feeds and still rejects zero-energy audio. Missing camera frames or digital silence can produce a no-signal stop. Notification reposting has one tick for asynchronous acknowledgement. Android can kill the process on permission changes, in which case recovery uses the last committed event. No specific cause is inferred from an interruption.
 
 ### Verification for 0.4-dev
 
@@ -111,12 +111,12 @@ While monitoring is off, open **Settings** and tap **Battery guidance** to see w
 
 4. Leave the app and repeat after cooldown. Return to see the same session. Stop from the app or notification. Verify that the monitoring notification disappears and motion no longer adds entries. Repeat Stop during countdown.
 5. Start again, wait for Monitoring, then force-stop or reboot. Reopen the app. Expect Off and one “Monitoring ended unexpectedly” entry. Its time is when the interruption was detected. The log cannot distinguish reboot from process death. Relaunching should not duplicate it.
-6. Test denied Sensors access, zeroed readings and notification dismissal. Expect a failed start or monitoring to stop. Repeat with the screen off and battery optimisation enabled. There is no wake lock. Sensor delivery while asleep and long-term battery use require real-device testing.
+6. Test denied Sensors access, zeroed readings and notification dismissal. Expect missing sensors or blocked notifications to prevent or end monitoring. A dismissed notification should reappear or monitoring should stop. Remove the screen lock during a disposable session and verify capture ends. Repeat with the screen off and battery optimisation enabled. There is no wake lock. Sensor delivery while asleep and long-term battery use require real-device testing.
 
 ## Boundaries
 
 - Only the launcher is exported. The private specialUse foreground service starts from a visible user action, returns START_NOT_STICKY and has no boot receiver or scheduled restart. The app declares INTERNET for opt-in remote alerts. No cleartext HTTP or external media files. Camera and microphone hardware are optional.
-- Room stores session identifiers, timestamps, event kinds, battery percentages, measurements and thresholds in the app-private credential-protected database. Backups are disabled and database transfer is excluded. The latest 200 rows are displayed. **Older rows are retained.** The event database has no application-level encryption, retention policy or authenticated Stop yet. Remote configurations use Android Keystore. Use test data only.
+- Room stores session identifiers, timestamps, event kinds, battery percentages, measurements and thresholds in the app-private credential-protected database. Backups are disabled and database transfer is excluded. The latest 200 rows are displayed. SQLCipher encrypts the history and queue. Automatic expiry is optional. See [migration and review notes](claude-review-0.9.1.md). Remote configurations use Android Keystore. Use test data only.
 - The app serialises writes and checks the last committed entry once per process. Abrupt termination can lose pending writes. A kill before the start row commits leaves no interruption marker.
 - Sensor availability and notification presence are checked every second while the process can run. This cannot guarantee uninterrupted coverage or visibility across OS suspension or system controls.
 
@@ -124,9 +124,9 @@ While monitoring is off, open **Settings** and tap **Battery guidance** to see w
 
 The [supplied feature map](haven-feature-map.txt) is preserved verbatim, including the draft threat model, stage gates, test matrix, recommendations and all open questions. The original architecture widget was supplied as a placeholder. This is a prototype ahead of the gates. No gate or threat-model sign-off is claimed.
 
-The implementation was written from the map and Android APIs without reading or copying Haven source. No licence is selected. The notification MVP supports local Android alerts, ntfy and Matrix. Matrix uses the Rust crypto SDK. A dedicated receiver app remains deferred.
+The implementation was written from the map and Android APIs without reading or copying Haven source. Original code uses GPL-3.0-only. The notification MVP supports local Android alerts, ntfy and Matrix. Matrix uses the Rust crypto SDK. A dedicated receiver app remains deferred.
 
-The licence, threat-model review and physical GrapheneOS gates remain open. The dashboard now supports calibration, optional capture and alerts. Profile support, consent review, server policy, heartbeat reliability, export, retention, authenticated Stop and distribution still need decisions or testing.
+The dependency review, threat-model review and physical GrapheneOS gates remain open. The dashboard now supports calibration, optional capture and alerts. Profile support, consent review, server policy, heartbeat reliability, export, physical authentication checks and distribution still need decisions or testing.
 
 ## Test-driven development and baseline
 

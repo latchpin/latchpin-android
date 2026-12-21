@@ -15,7 +15,8 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-37.0 build-tools;36.0.0'
           log-accepted-android-sdk-licenses: 'false'
-      - run: ./gradlew verifyCoverage lintDebug assembleDebug assembleDebugAndroidTest
+      - run: ./gradlew verifyCoverage lintDebug assembleDebug assembleDebugAndroidTest assembleRelease
+      - run: python3 .github/check_unsigned_apk.py app/build/outputs/apk/release/app-release-unsigned.apk
       - uses: actions/upload-artifact@v4
         with:
           name: latchpin-debug

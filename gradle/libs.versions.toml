@@ -12,6 +12,7 @@ compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 
 [libraries]
+sqlcipher = { module = "net.zetetic:sqlcipher-android", version = "4.22.0" }
 matrixcrypto = { module = "org.matrix.rustcomponents:crypto-android", version = "26.12.17" }
 activity = { module = "androidx.activity:activity-compose", version = "1.12.3" }
 material = { module = "androidx.compose.material3:material3", version = "1.4.0" }

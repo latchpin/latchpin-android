@@ -16,6 +16,9 @@ import org.robolectric.util.ReflectionHelpers
 @RunWith(RobolectricTestRunner::class)
 class SensorInventoryTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+    @org.junit.Before fun completeIntro() {
+        ui.onNodeWithText("Continue").performScrollTo().performClick()
+    }
     private val app get() = ui.activity.application as Latchpin
     private val sensors get() = shadowOf(ui.activity.getSystemService(SensorManager::class.java)!!)
 

@@ -23,7 +23,12 @@ class MainActivityTest {
     private val manager get() = ui.activity.getSystemService(NotificationManager::class.java)!!
     private fun start() = ui.onNodeWithText("Start monitoring").performScrollTo().performClick()
 
+    @get:Rule val testName = org.junit.rules.TestName()
     @Before fun enabled() {
+        if (testName.methodName != "firstLaunchIsLocalUntilContinue") {
+            ui.onNodeWithText("Continue").performScrollTo().performClick()
+        }
+        shadowOf(app.getSystemService(android.app.KeyguardManager::class.java)!!).setIsDeviceSecure(true)
         for (feature in listOf(PackageManager.FEATURE_CAMERA_FRONT, PackageManager.FEATURE_CAMERA,
             PackageManager.FEATURE_MICROPHONE)) shadowOf(app.packageManager).setSystemFeature(feature, true)
         shadowOf(app).grantPermissions(POST_NOTIFICATIONS)
@@ -46,7 +51,13 @@ class MainActivityTest {
         ui.onNodeWithText("Nothing logged yet.").performScrollTo().assertIsDisplayed()
         assertNull(shadowOf(app).nextStartedService)
         ui.onNodeWithContentDescription("Settings").performScrollTo().performClick()
+        ui.onNodeWithText("Notification settings").assertDoesNotExist()
+        val hub = ui.onNodeWithText("Notification hub").performScrollTo()
+        assertTrue(hub.fetchSemanticsNode().boundsInRoot.top <
+            ui.onNodeWithText("Sensor inventory").fetchSemanticsNode().boundsInRoot.top)
+        hub.performClick()
         ui.onNodeWithText("Notification settings").performScrollTo().performClick()
+        ui.onNodeWithText("Back").performClick()
         val settings = shadowOf(ui.activity).nextStartedActivity
         assertEquals(Settings.ACTION_APP_NOTIFICATION_SETTINGS, settings.action)
         assertEquals(app.packageName, settings.getStringExtra(Settings.EXTRA_APP_PACKAGE))
@@ -55,7 +66,8 @@ class MainActivityTest {
         app.status.value = Status("Monitoring", true)
         ui.onNodeWithText("Notification settings").assertDoesNotExist()
         ui.onNodeWithText("Stop monitoring").performScrollTo().performClick()
-        assertEquals(MonitorService.STOP, shadowOf(app).nextStartedService.action)
+        assertNull(shadowOf(app).nextStartedService)
+        assertEquals("app.latchpin.android.StopActivity", shadowOf(app).nextStartedActivity.component!!.className)
     }
 
     @Suppress("DEPRECATION") // Deliver the system result to the Activity Result registry.
@@ -91,7 +103,7 @@ class MainActivityTest {
     @Test fun androidBlocksForegroundLaunch() {
         val activity = ui.activity
         val blocked = object : ContextWrapper(activity.baseContext) {
-            override fun startForegroundService(service: Intent): ComponentName =
+            override fun startService(service: Intent): ComponentName =
                 throw IllegalStateException("Background launch restricted")
         }
         ReflectionHelpers.setField(activity, "mBase", blocked)
@@ -101,6 +113,7 @@ class MainActivityTest {
 
     @Test fun timelineRendersGroupedRowsAndMeasurement() {
         app.write {
+            append(Entry("aaaaaaaa1",Kind.UNAVAILABLE,details="Android screen lock removed"))
             for (kind in Kind.entries) {
                 append(Entry(if (kind == Kind.START) "aaaaaaaa1" else "bbbbbbbb2",
                     kind, 1000L * kind.ordinal, 4.5f, 2.5f, batteryPercent = if (kind == Kind.POWER_CONNECTED) 62 else null))
@@ -114,7 +127,7 @@ class MainActivityTest {
         for (label in listOf("Session bbbbbbbb", "Front camera motion · 4.5% changed · threshold 2.5%", "Rear camera motion · 4.5% changed · threshold 2.5%", "Camera motion · 4.5% changed · threshold 2.5%", "Sound · 4.5 dBFS · threshold 2.5 dBFS", "Power disconnected · Battery unavailable", "Power connected · 62%", "Stopped · sensor or notification unavailable",
             "Monitoring ended unexpectedly · detected", "Stopped",
             "Accelerometer · Δ %.2f m/s² · threshold %.2f".format(4.5f, 2.5f), timestamp,
-            "Session aaaaaaaa", "Arming started")) {
+            "Session aaaaaaaa", "Arming started", "Stopped · Android screen lock removed")) {
             ui.onNode(hasScrollAction()).performScrollToNode(hasText(label))
             ui.onNodeWithText(label).assertIsDisplayed()
         }
@@ -127,7 +140,7 @@ class MainActivityTest {
         app.write { throw android.database.sqlite.SQLiteFullException() }
         ui.waitUntil(5000) { app.status.value.text.startsWith("Local log unavailable") }
         ui.onNodeWithText("Start monitoring").assertIsNotEnabled()
-        ui.onNodeWithText("Local log unavailable. Monitoring disabled.").assertIsDisplayed()
+        ui.onNodeWithText("Local log unavailable. Free up storage and reopen Latchpin.").assertIsDisplayed()
     }
 
     @Test fun guidanceIsOptionalAndDoesNotStartMonitoring() {
@@ -296,6 +309,10 @@ class MainActivityTest {
             live.sound(3000,-50f)
         }
         ui.onNodeWithContentDescription("Front live view").performScrollTo().assertIsDisplayed()
+        ui.runOnIdle { live.frames[Lens.REAR] = live.frames.getValue(Lens.FRONT) }
+        ui.onNodeWithText("Rear · Live").assertExists()
+        ui.runOnIdle { live.dark[Lens.FRONT]=true }
+        ui.onNodeWithText("Front · Dark").assertExists()
         ui.onNodeWithText("Now −50 dBFS").assertExists()
         ui.onNodeWithText("You started this at ", substring = true).assertExists()
         ui.onNodeWithContentDescription("Seconds at or above the trigger level — 1", substring = true).assertExists()
@@ -429,4 +446,166 @@ class MainActivityTest {
         app.status.value = Status("Monitoring", true, Inputs(Lens.REAR))
         slider.assertDoesNotExist()
     }
+
+    @Test fun firstLaunchIsLocalUntilContinue() {
+        ui.onNodeWithText("Welcome to Latchpin").assertExists()
+        ui.onNodeWithText("Monitoring stays off until you tap Start monitoring.", substring=true).assertExists()
+        ui.onNodeWithText("Android asks you to verify your identity", substring=true).assertExists()
+        ui.onNodeWithText("Before deploying this sensor, review and comply with all applicable recording and surveillance laws, including any notice and consent requirements.", substring=true).assertExists()
+        ui.onNodeWithText("We never collect your data.", substring=true).assertExists()
+        ui.onNodeWithText("Start monitoring").assertDoesNotExist()
+        ui.onNodeWithText("Read privacy policy").performScrollTo().performClick()
+        ui.onNodeWithText("no data",substring=true).assertExists()
+        ui.onNodeWithText("Open-source licenses").performScrollTo().performClick()
+        ui.onNodeWithText("ZETETIC LLC",substring=true).assertExists()
+        ui.onNodeWithText("Native-notices.txt").performScrollTo().performClick()
+        ui.onNodeWithText("Native components and Matrix Rust", substring=true).assertExists()
+        ui.onNodeWithText("GPL-3.0.txt").performScrollTo().performClick()
+        ui.onNodeWithText("Version 3, 29 June 2007",substring=true).assertExists()
+        ui.onNodeWithText("Back").performClick()
+        ui.onNodeWithText("Back").performClick()
+        ui.onNodeWithText("Continue").performScrollTo().performClick()
+        assertNull(shadowOf(app).nextStartedService)
+        assertNull(shadowOf(ui.activity).lastRequestedPermission)
+        ui.activityRule.scenario.recreate()
+        ui.onNodeWithText("Start monitoring").assertExists()
+    }
+
+    @Test fun retentionDefaultsToForever() {
+        ui.onNodeWithContentDescription("Settings").performClick()
+        ui.onNodeWithText("Event retention").performScrollTo().performClick()
+        ui.onNodeWithText("Keep forever").assertIsSelected()
+        ui.onNodeWithText("Pending alerts · 0").assertExists()
+        ui.onNodeWithText("failed alerts can keep events indefinitely", substring=true).assertExists()
+        app.write {
+            val job = enqueue(Entry("lost",Kind.MOTION),mapOf(Target.LOCAL to "old")).single()
+            update(job.copy(state="Failed"))
+            enqueue(Entry("queued",Kind.MOTION),mapOf(Target.LOCAL to "old"))
+            val retry=enqueue(Entry("waiting",Kind.MOTION),mapOf(Target.LOCAL to "old")).single()
+            update(retry.copy(state="Retry"))
+        }
+        ui.waitUntil(5000) { ui.onAllNodesWithText("Pending alerts · 3").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("Cancel").performClick()
+        ui.onNodeWithText("Privacy policy").performScrollTo().performClick()
+        ui.onNodeWithText("Back").performClick()
+        ui.onNodeWithContentDescription("Settings").performClick()
+        ui.onNodeWithText("Event retention").performScrollTo().performClick()
+        ui.onNodeWithText("Cancel").performClick()
+    }
+
+
+    @Test fun cannotStartWithoutSecureScreenLock() {
+        shadowOf(app.getSystemService(android.app.KeyguardManager::class.java)!!).setIsDeviceSecure(false)
+        start()
+        ui.onNodeWithText("screen lock",substring=true).assertExists()
+        assertNull(shadowOf(app).nextStartedService)
+    }
+
+
+    @Test fun authenticationProtectsShorteningRetention() {
+        interceptPrompt { response ->
+            ui.onNodeWithContentDescription("Settings").performClick()
+            ui.onNodeWithText("Event retention").performScrollTo().performClick()
+            ui.onNodeWithText("7 days").performScrollTo().performClick()
+            ui.onNodeWithText("Authenticate and save").performClick()
+            ui.runOnIdle { response().onAuthenticationError(1,"cancel") }
+            ui.onNodeWithText("Retention unchanged",substring=true).assertExists()
+            assertEquals(0,app.retention.getInt("days",0))
+            ui.onNodeWithText("Authenticate and save").performClick()
+            ui.runOnIdle { response().onAuthenticationSucceeded(org.mockito.Mockito.mock(android.hardware.biometrics.BiometricPrompt.AuthenticationResult::class.java)) }
+            ui.waitUntil(5000) { ui.onAllNodesWithText("Authenticate and save").fetchSemanticsNodes().isEmpty() }
+            assertEquals(7,app.retention.getInt("days",0))
+            ui.onNodeWithText("Event retention").performScrollTo().performClick()
+            ui.onNodeWithText("7 days").assertIsSelected()
+            ui.onNodeWithText("Cancel").performClick()
+        }
+    }
+
+
+    @Test fun cannotRecoverFromGenericStorageFailure() {
+        app.write { error("bad disk") }
+        ui.waitUntil(5000) { app.status.value.text.startsWith("Local log unavailable") }
+        ui.onNodeWithText("Start new encrypted history").assertDoesNotExist()
+        ui.onNodeWithText("Local log unavailable",substring=true).assertExists()
+    }
+    @Test fun recoveryRequiresExplicitConfirmationAndSystemApproval() {
+        app.write { throw HistoryKeyLost() }
+        ui.waitUntil(5000) { app.status.value.text.contains("decrypt") }
+        interceptPrompt { result ->
+            ui.onNodeWithText("Start new encrypted history").performScrollTo().performClick()
+            ui.onNodeWithText("Cancel").performClick()
+            ui.onNodeWithText("Start new encrypted history").performScrollTo().performClick()
+            ui.onNodeWithText("Authenticate and start new history").performClick()
+            ui.runOnIdle { result().onAuthenticationError(1,"cancel") }
+            ui.onNodeWithText("History unchanged",substring=true).assertExists()
+            assertTrue(app.failed)
+            app.prepareHistory = { }
+            ui.onNodeWithText("Authenticate and start new history").performClick()
+            ui.runOnIdle { result().onAuthenticationSucceeded(org.mockito.Mockito.mock(android.hardware.biometrics.BiometricPrompt.AuthenticationResult::class.java)) }
+            ui.waitUntil(5000) { !app.failed }
+            assertNull(shadowOf(app).nextStartedService)
+        }
+    }
+
+
+    @Test fun oldHistoryIsNeverBypassedByRecovery() {
+        app.getDatabasePath("events.db").apply { parentFile!!.mkdirs();createNewFile() }
+        app.write { throw HistoryMissing() }
+        ui.waitUntil(5000) { app.status.value.text.contains("missing") }
+        assertFalse(app.recovery.value)
+    }
+    @Test fun failedRetentionCommitKeepsOriginalPolicy() {
+        val editor=org.mockito.Mockito.mock(android.content.SharedPreferences.Editor::class.java,org.mockito.Mockito.RETURNS_SELF)
+        val prefs=object:android.content.SharedPreferences by app.retention {
+            override fun edit()=editor
+        }
+        ReflectionHelpers.setField(app,"retention\$delegate",lazy { prefs })
+        interceptPrompt { result ->
+            ui.onNodeWithContentDescription("Settings").performClick()
+            ui.onNodeWithText("Event retention").performScrollTo().performClick()
+            ui.onNodeWithText("7 days").performScrollTo().performClick()
+            ui.onNodeWithText("Authenticate and save").performClick()
+            ui.runOnIdle { result().onAuthenticationSucceeded(org.mockito.Mockito.mock(android.hardware.biometrics.BiometricPrompt.AuthenticationResult::class.java)) }
+            ui.waitUntil(5000) { ui.onAllNodesWithText("Retention unchanged",substring=true).fetchSemanticsNodes().isNotEmpty() }
+            org.mockito.Mockito.verify(editor).putInt("days",0)
+            assertEquals(0,app.retention.getInt("days",0))
+        }
+    }
+
+
+    @Test fun retentionCanWarnAboutAPausedClock() {
+        app.retention.edit().putInt("days",1).putLong("lastWall",1L).putLong("lastElapsed",Long.MAX_VALUE).commit()
+        app.prune()
+        ui.onNodeWithContentDescription("Settings").performClick()
+        ui.onNodeWithText("Event retention").performScrollTo().performClick()
+        ui.onNodeWithText("Expiry paused",substring=true).assertExists()
+    }
+
+    @Test fun earlierSelectionRequiresAuthenticationBeforeScheduling() {
+        app.earlier.value=listOf("history.db")
+        ui.onNodeWithContentDescription("Settings").performClick()
+        interceptPrompt { callback ->
+            fun request()=ui.onNodeWithText("Use earlier history",substring=true).performScrollTo().performClick()
+            request()
+            ui.runOnIdle { callback().onAuthenticationError(1,"cancel") }
+            assertEquals("Off",app.status.value.text)
+            request()
+            ui.runOnIdle { callback().onAuthenticationSucceeded(org.mockito.Mockito.mock(android.hardware.biometrics.BiometricPrompt.AuthenticationResult::class.java)) }
+            ui.waitUntil(5000) { app.status.value.text.startsWith("Earlier history unavailable") }
+            var chosen=""
+            app.selectEarlier={ chosen=it }
+            request()
+            ui.runOnIdle { callback().onAuthenticationSucceeded(org.mockito.Mockito.mock(android.hardware.biometrics.BiometricPrompt.AuthenticationResult::class.java)) }
+            ui.waitUntil(5000) { app.status.value.text.startsWith("History selected") }
+            assertEquals("history.db",chosen)
+        }
+    }
+
+
+    @Test fun ambiguousKeyErrorsDoNotEnableASeparateHistory() {
+        app.write { throw java.security.UnrecoverableKeyException("provider error") }
+        ui.waitUntil(5000) { app.status.value.text.contains("retry") }
+        ui.onNodeWithText("Start new encrypted history").assertDoesNotExist()
+    }
+
 }
