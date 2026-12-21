@@ -15,7 +15,7 @@ jobs:
         run: |
           python3 .github/check_version.py
           python3 -B .github/test_device_suite.py
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
@@ -34,7 +34,17 @@ jobs:
           image='system-images;android-37.0;google_apis;x86_64'
           sdkmanager 'emulator' "$image"
           sudo chown "$USER" /dev/kvm
-          echo no | avdmanager create avd --name latchpin-ci --package "$image"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avd_path="$ANDROID_AVD_HOME/latchpin-ci.avd"
+          echo no | avdmanager create avd --name latchpin-ci --package "$image" --path "$avd_path"
+          test -s "$avd_path/config.ini"
+          # Some SDK tools write the index under XDG_CONFIG_HOME instead.
+          if [[ ! -s "$ANDROID_AVD_HOME/latchpin-ci.ini" ]]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-37\n' "$avd_path" > "$ANDROID_AVD_HOME/latchpin-ci.ini"
+          fi
+          test -s "$ANDROID_AVD_HOME/latchpin-ci.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx latchpin-ci
           "$ANDROID_HOME/emulator/emulator" -avd latchpin-ci -port 5582 -accel on \
             -no-window -no-audio -camera-front none -camera-back none \
             -gpu swiftshader -no-snapshot -no-boot-anim > "$RUNNER_TEMP/emulator.log" 2>&1 &
@@ -50,17 +60,17 @@ jobs:
           done
           tail -80 "$RUNNER_TEMP/emulator.log"
           exit 1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: latchpin-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: latchpin-unsigned
           path: app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: latchpin-checks
