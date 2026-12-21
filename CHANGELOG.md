@@ -2,6 +2,7 @@
 
 ## 0.9.3-dev · Build 14
 
+- Uses system emoji to avoid an automatic font download on first launch. Matrix verification still displays the symbols and their names.
 - Failed inputs no longer end an armed session. Enabled destinations receive text updates about loss, recovery and instability. Older unsent signal updates expire.
 - Late watchdog checks and preview conversion failures no longer immediately report an outage. A recovering input must supply fresh readings for ten seconds.
 - A stalled camera group and a dead microphone recorder have separate, bounded retry budgets. One healthy lens keeps a dual-camera pair connected.

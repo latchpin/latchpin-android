@@ -37,6 +37,7 @@ ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
 dependencies {
     implementation(libs.activity)
+    implementation(libs.startup)
     implementation(libs.camera2)
     implementation(libs.cameralifecycle)
     implementation(libs.service)

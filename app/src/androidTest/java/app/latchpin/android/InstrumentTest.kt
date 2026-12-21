@@ -13,6 +13,14 @@ import org.junit.Test
 class InstrumentTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
+    @Test fun noDownloadableEmojiFontAtStartup() {
+        val provider = context.packageManager.resolveContentProvider(
+            context.packageName + ".androidx-startup", android.content.pm.PackageManager.GET_META_DATA
+        )
+        assertFalse("AndroidX must not request a downloadable emoji font on launch",
+            provider?.metaData?.containsKey("androidx.emoji2.text.EmojiCompatInitializer") == true)
+    }
+
     @Test fun bundledFontsAndNotices() {
         for ((resource, weight) in listOf(R.font.space_grotesk_regular to 400,
             R.font.space_grotesk_medium to 500, R.font.space_grotesk_semibold to 600,
