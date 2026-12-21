@@ -2,6 +2,8 @@
 
 # Latchpin
 
+[![Tests passing or failing on main](https://github.com/latchpin/latchpin-android/actions/workflows/android.yml/badge.svg?branch=main)](https://github.com/latchpin/latchpin-android/actions/workflows/android.yml?query=branch%3Amain)
+
 **Turn a spare Android phone into a motion, sound, and power monitor.**
 
 Leave the phone on a desk, plug it in, and start monitoring. If someone picks it up or unplugs the charger, Latchpin logs when it happened. You can check the log when you get back or have an alert sent to another device.
