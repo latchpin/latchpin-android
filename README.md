@@ -12,7 +12,7 @@ Leave the phone on a desk, plug it in, and start monitoring. If someone picks it
 
 Latchpin works offline on **Android 13 or later** and is designed with GrapheneOS in mind. Camera, microphone, and alerts are all off by default.
 
-> **0.9.3-dev · Early preview**
+> **0.9.4-dev · Early preview**
 >
 > Latchpin is available to [build from source](#build-from-source). We're still testing how reliably it runs with the screen off and how much battery it uses overnight. Don't rely on it as your only alarm.
 
@@ -44,6 +44,8 @@ While monitoring is off, you can adjust sensitivity and choose extra inputs. Bef
 **If an input stops responding during monitoring**, Latchpin keeps the session running. It marks that input unavailable, logs the change, and sends a text alert to enabled destinations. Other inputs and heartbeats continue. Latchpin waits for ten seconds of fresh readings before trusting a recovered input. Repeated interruptions produce one **unstable** warning. See [signal alerts and retries](docs/notification-hub.md#signal-alerts).
 
 During an armed session Latchpin can retry a stalled camera setup or a dead microphone recorder up to three times. If one of two cameras is still working, Latchpin leaves the pair connected. If an input stays unavailable, check access and manually stop and restart when it is safe to do so.
+
+If Android hides sensitive notifications on the lock screen, the public notification shows only that Latchpin is starting or monitoring. Check your lock-screen settings if you want to keep sensor names and status private.
 
 Short gaps and late checks after sleep get a grace period. Latchpin still requires the selected inputs to pass calibration before arming. Revoking a required permission, removing the screen lock, or losing the monitoring notification can still end the session.
 

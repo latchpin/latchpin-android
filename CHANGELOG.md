@@ -1,5 +1,12 @@
 # Latchpin changelog
 
+## 0.9.4-dev · Build 15
+
+- A delayed check no longer makes one continuous outage count as several interruptions.
+- A damaged camera frame no longer discards the last usable comparison grid. A gap longer than five seconds requires a new pair of frames. Isolated frames cannot keep a stalled detector reporting healthy.
+- The redacted lock-screen notification shows only that Latchpin is starting or monitoring. Android’s lock-screen settings determine whether the full notification is shown.
+- The test harness verifies that missing migration, interrupted rollback and screen-lock prerequisites produce explicit skips. The full suite still requires every test to pass.
+
 ## 0.9.3-dev · Build 14
 
 - Uses system emoji to avoid an automatic font download on first launch. Matrix verification still displays the symbols and their names.

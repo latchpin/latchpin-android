@@ -111,7 +111,8 @@ class RecoveryDeviceTest {
 
     @Test fun interruptedRollbackUsesOnlyCommittedRows() = fixture {
         // Rollback journal copied from an interrupted synthetic transaction by the replay script.
-        if (InstrumentationRegistry.getArguments().getString("hot") != "yes") return@fixture
+        org.junit.Assume.assumeTrue("Requires hot fixture from device_suite.py",
+            InstrumentationRegistry.getArguments().getString("hot") == "yes")
         val file=app.getDatabasePath(legacy)
         val journal=java.io.File(file.path+"-journal")
         app.filesDir.resolve("fixture-hot").copyTo(file)

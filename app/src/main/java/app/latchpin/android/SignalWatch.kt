@@ -4,6 +4,8 @@ package app.latchpin.android
 internal class SignalWatch {
     var lost = false
         private set
+    // A delayed watchdog tick breaks confirmation, but cannot end an outage.
+    private var inOutage = false
     private var staleTicks = 0
     private var freshSince = -1L
     private var unstable = false
@@ -19,7 +21,9 @@ internal class SignalWatch {
         val age = now - last
         if (hard || age > 5000) {
             freshSince = -1
-            if (staleTicks++ == 0) {
+            staleTicks++
+            if (!inOutage) {
+                inOutage = true
                 while (outages.isNotEmpty() && now - outages.first() >= 900_000) outages.removeFirst()
                 if (!unstable) outages.addLast(now)
             }
@@ -33,6 +37,7 @@ internal class SignalWatch {
             }
             return if (newlyLost && !unstable) "unavailable" else null
         }
+        inOutage = false
         staleTicks = 0
         if (age > 2500) {
             freshSince = -1

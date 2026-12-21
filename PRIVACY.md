@@ -10,7 +10,7 @@ You start monitoring yourself. Latchpin uses motion and power readings, and can 
 
 The event log and delivery records are encrypted on the phone. History is kept indefinitely by default. Automatic expiry is optional. Active monitoring and unresolved alerts can extend retention. Older encrypted histories may remain if you switch histories. Android backup and device transfer exclude database files and private preferences. Clearing storage, uninstalling or losing keys can make history unrecoverable.
 
-Stop clears live previews and incomplete recordings. Completed alert media may remain in memory, in notifications and on recipients’ devices. Android can record local diagnostic information about camera and recorder state. Latchpin does not send those logs to us.
+Stop clears live previews and incomplete recordings. Completed alert media may remain in memory, in notifications and on recipients’ devices. Latchpin writes camera and recorder status and errors to Android’s system log. These entries contain no images or audio. They can appear in a bug report you share. Latchpin does not send those logs to us.
 
 ## When you enable alerts
 

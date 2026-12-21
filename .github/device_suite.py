@@ -60,7 +60,7 @@ def check_serial(serial):
         raise ValueError("An explicit emulator serial is required")
 
 
-def verify(output, expected):
+def verify(output, expected, *, expected_status=0):
     results = []
     fields = {}
     for line in output.splitlines():
@@ -69,13 +69,28 @@ def verify(output, expected):
             fields[key] = value
         elif line.startswith("INSTRUMENTATION_STATUS_CODE: "):
             status = int(line.split(": ")[1])
-            if status == 0:
+            if status == expected_status:
                 results.append(fields.get("class", "")+"#"+fields.get("test", ""))
             elif status != 1:
                 raise ValueError(f"Instrumentation failed or skipped a test ({status})")
             fields.clear()
     if not expected or sorted(results) != sorted(expected) or "INSTRUMENTATION_CODE: -1" not in output.splitlines():
         raise ValueError(f"Incomplete instrumentation. Expected {sorted(expected)}, got {results}")
+
+
+GATED = {
+    "app.latchpin.android.LowLightDeviceTest#noLockRefusalSurvivesPromotionDeadline",
+    "app.latchpin.android.RecoveryDeviceTest#interruptedRollbackUsesOnlyCommittedRows",
+    "app.latchpin.android.HubDeviceTest#installedHistorySurvivesEncryption",
+}
+
+
+def check_missing_arguments(adb):
+    result = adb("shell", "am", "instrument", "-w", "-r", "-e", "class", ",".join(sorted(GATED)),
+                 APP+".test/androidx.test.runner.AndroidJUnitRunner")
+    print(result)
+    verify(result, GATED, expected_status=-4)
+    print("All three fixture checks report missing arguments as assumption failures")
 
 
 def main(serial):
@@ -114,6 +129,8 @@ def main(serial):
         print(f"All {len(expected)} instrumentation tests passed")
     finally:
         adb("shell", "pm", "revoke", APP, "android.permission.POST_NOTIFICATIONS")
+    # Run separately after the seeded suite so startup cannot pre-create the database.
+    check_missing_arguments(adb)
 
 
 if __name__ == "__main__":

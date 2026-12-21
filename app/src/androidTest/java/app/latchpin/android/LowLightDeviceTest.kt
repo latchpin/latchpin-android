@@ -52,7 +52,8 @@ class LowLightDeviceTest {
     }
 
     @Test fun noLockRefusalSurvivesPromotionDeadline() {
-        if (InstrumentationRegistry.getArguments().getString("noLock")!="yes") return
+        org.junit.Assume.assumeTrue("Requires noLock fixture from device_suite.py",
+            InstrumentationRegistry.getArguments().getString("noLock") == "yes")
         val instrumentation=InstrumentationRegistry.getInstrumentation()
         val app=instrumentation.targetContext.applicationContext as Latchpin
         check(!app.getSystemService(KeyguardManager::class.java)!!.isDeviceSecure)

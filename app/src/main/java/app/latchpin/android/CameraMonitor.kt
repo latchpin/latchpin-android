@@ -23,6 +23,7 @@ class CameraMonitor(
         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
     private var closed = false
     private var previous: IntArray? = null
+    private var previousAt = -1L
     private var nextFrame = 0L
     var lastSignal = -1L
         private set
@@ -41,18 +42,25 @@ class CameraMonitor(
                 buffer.get(y * plane.rowStride + x * plane.pixelStride).toInt() and 255
             }
             // Darkness describes the image, not whether the camera delivered a frame.
-            failures = 0
-            lastSignal = now
             preview(image, grid.all { it <= 16 })
             val old = previous
-            previous = grid
-            if (old != null) {
+            // Give the first grid a startup grace period. Later isolated grids
+            // cannot keep the watchdog healthy without a completed comparison.
+            if (previousAt < 0) lastSignal = now
+            if (old != null && now - previousAt <= 5000) {
                 val count = grid.indices.count { abs(grid[it] - old[it]) >= 24 }
                 changed(count * 100f / grid.size, image)
+                lastSignal = now
             }
+            previous = grid
+            previousAt = now
+            failures = 0
         } catch (_: RuntimeException) {
-            previous = null
-            if (++failures == 3) lastSignal = -1L
+            // Keep the last usable grid across transient malformed frames.
+            if (++failures == 3) {
+                resetComparison()
+                lastSignal = -1L
+            }
             unavailable(failures)
         } finally {
             image.close()

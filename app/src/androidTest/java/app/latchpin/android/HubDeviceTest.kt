@@ -67,24 +67,24 @@ class HubDeviceTest {
         val file = app.getDatabasePath("history.db")
         assertTrue(file.exists())
         assertFalse(file.inputStream().use { String(it.readNBytes(16)) }.startsWith("SQLite format"))
-        if (InstrumentationRegistry.getArguments().getString("seeded") == "yes") {
-            for (candidate in file.parentFile!!.listFiles()!!.filter { it.name.startsWith("history.db") }) {
-                assertFalse(String(candidate.readBytes(),Charsets.ISO_8859_1).contains("private-synthetic-"))
-            }
-            // The wrong wrapping key must fail before opening or replacing the installed history.
-            val wrong = javax.crypto.spec.SecretKeySpec(ByteArray(32){77},"AES")
-            assertThrows(java.security.GeneralSecurityException::class.java) {
-                HistoryStore(app,{_,_->wrong}).open()
-            }
-            repeat(513) { i ->
-                val n=i+1
-                assertEquals(Entry("upgrade-test",if(n==513) Kind.STOP else Kind.MOTION,100L+n,
-                    id=n.toLong(),details="private-synthetic-$n"),dao.event(n.toLong()))
-                if (n<513) assertEquals(Delivery(n.toLong(),Target.LOCAL,"old",Kind.MOTION,
-                    "test-$n",listOf("Queued","Retry","Failed","Posted")[n%4]),dao.delivery("test-$n"))
-            }
-            assertEquals(384,dao.pending().size)
+        org.junit.Assume.assumeTrue("Requires seeded migration from device_suite.py",
+            InstrumentationRegistry.getArguments().getString("seeded") == "yes")
+        for (candidate in file.parentFile!!.listFiles()!!.filter { it.name.startsWith("history.db") }) {
+            assertFalse(String(candidate.readBytes(),Charsets.ISO_8859_1).contains("private-synthetic-"))
         }
+        // The wrong wrapping key must fail before opening or replacing the installed history.
+        val wrong = javax.crypto.spec.SecretKeySpec(ByteArray(32){77},"AES")
+        assertThrows(java.security.GeneralSecurityException::class.java) {
+            HistoryStore(app,{_,_->wrong}).open()
+        }
+        repeat(513) { i ->
+            val n=i+1
+            assertEquals(Entry("upgrade-test",if(n==513) Kind.STOP else Kind.MOTION,100L+n,
+                id=n.toLong(),details="private-synthetic-$n"),dao.event(n.toLong()))
+            if (n<513) assertEquals(Delivery(n.toLong(),Target.LOCAL,"old",Kind.MOTION,
+                "test-$n",listOf("Queued","Retry","Failed","Posted")[n%4]),dao.delivery("test-$n"))
+        }
+        assertEquals(384,dao.pending().size)
     }
 
 

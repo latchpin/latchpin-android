@@ -2,7 +2,9 @@
 
 The distribution target is the main F-Droid repository. The [original feature map](haven-feature-map.txt) remains the historical plan. This roadmap records current priorities. Keep the five-metric coverage gate, test each change and use synthetic or emulator inputs during development. Broader physical tests can continue after release.
 
-## Completed field check
+**Next RC decision** — Review the 0.9.4-dev fixes and the remaining hardware and distribution risks. The [Pixel 7 recovery check](pixel-7-recovery-0.9.3.md) covered build 14 privacy switches. Build 15 camera regressions use synthetic inputs. Feature scope remains frozen. The maintainer handles long runs separately, without delaying RC preparation.
+
+## Earlier overnight field check
 
 The owner reported a Thursday-to-Friday screen-off run on the reference Pixel 7. Times are local. The exact date, build, initial charge and full sensor configuration were not recorded in the report.
 
@@ -41,23 +43,41 @@ See [release notes](release-0.9.2-dev.md) and [follow-up review brief](claude-re
 - [x] Separate temporary key errors, track earlier histories, authenticate return and check expiry on readable tracked histories.
 - [x] Verify asynchronous notification restoration with a test double, safe no-lock refusal on the emulator, storage warnings on final-write failure and transient database locks.
 - [x] Add an expiry clock guard, all-state pending count, rollback on a private copy, low-space messaging and an unsigned APK artifact check.
-- [ ] Confirm physical darkness transitions and actual privacy-switch behavior, delayed posting after a real notification swipe, lock-screen Stop, screen-off delivery and dual-device alerts.
+- [ ] Confirm physical darkness transitions, privacy switches during the countdown, delayed posting after a real notification swipe, lock-screen Stop, screen-off delivery and dual-device alerts.
 - [ ] Review interruption during scratch-file recovery, clock changes across reboot, older untracked history files and the final native dependency chain.
 
 ## 0.9.3-dev — Sensor resilience and feature freeze
 
 - [x] Isolate failed inputs, delay loss and recovery alerts, expire superseded signal deliveries, guard version upgrades and limit automatic retries to the armed session.
-- [ ] Verify delayed checks with screen off, CameraX and audio recovery, privacy toggles, and alert delivery on the reference Pixel. Perform short checks with motion alone and with both cameras. Extended testing is handled independently by the maintainer and does not block RC preparation. Confirm that losing one input leaves healthy inputs and authenticated Stop available.
-- Feature scope is frozen for the 1.0 release candidate. Limit changes to defects, verification, documentation and distribution preparation. Keep the trusted-device list after 1.0.
+- [x] Verify both live views, audio, notification and indicators on the Pixel 7. Confirm motion during camera loss, camera detection during mic loss, restoration of both inputs in one session, authenticated Stop and resource release. See the [build 14 field record](pixel-7-recovery-0.9.3.md).
+- [x] Complete the pre-RC static review. Claude judged the eight earlier findings addressed within scope. No critical or high defects were reported.
 
-## Release candidate — F-Droid
+## 0.9.4-dev — Pre-RC review fixes
 
-- [ ] Confirm the model names, responsibilities and human acceptance testing described in [AI usage](../AI_USAGE.md) before publishing 1.0.
+- [x] **R2 · Camera comparisons.** Confirmed alternating malformed and valid frames hid scene changes. The regression now requires a front-camera event and a healthy session. A separate test checks that isolated frames remain stale until a new comparison succeeds.
+- [x] **R1 · Outage counting.** Preserve outage identity across pauses. Cover hard errors, near misses and the exact 15-minute window boundary.
+- [x] **R3 · Lock screen.** Supply a generic public notification during countdown and monitoring with no names, input details or actions. The full notification retains its authenticated Stop action.
+- [x] **R4 · Test integrity.** Require all seeded tests to pass. Separately omit the arguments and verify all three affected checks report skips.
+- [ ] Confirm actual lock-screen redaction and Stop behavior on the Pixel. Review build 15 and the test evidence before tagging an RC.
 
-- [ ] Complete the [dependency and artwork review](dependencies.md). Original code uses GPL-3.0-only. Review native transitive notices and confirm branding rights.
-- [ ] Verify a clean source build with the Matrix Rust Android dependency and the chosen encrypted database library. Check build tools and repository compatibility early. Prepare public tagged source, app descriptions, screenshots using synthetic data, icon, changelog and F-Droid build metadata.
-- [ ] Decide before distributing the first production APK whether to use F-Droid signing or an upstream-signed reproducible build. Keep developer production keys and signing operations outside CI. CI can test, lint and produce unsigned release artifacts. For upstream signing, sign locally with protected offline backups, publish the certificate fingerprint and verify reproducibility.
-- [ ] Document the separate debug and production app IDs. Test the production install and upgrade path with disposable test data. Publish the privacy policy, battery guidance, limitations and security contact. Submit to F-Droid and resolve inclusion or build issues.
+### Build 14 review evidence
+
+The reviewed [commit](https://github.com/latchpin/latchpin-android/commit/0b74d6b15e587061da0601b7b928cdeb780ef4e12619aa998b3ef392dd0a7174) is a Git object ID. The review ZIP and the diff from v0.9.2-dev have separate SHA-256 prefixes `4879d806` and `c60a8785`. Both match the review. The earlier device evidence from `83d0b17` uses identical app sources and device harness.
+
+- [x] **R5 · Logging disclosure.** Clarified which diagnostics Latchpin writes in the [privacy policy](../PRIVACY.md). Private reporting remains open below.
+- [x] **R6 · Build comparison.** Clean local and [GitHub Linux](https://github.com/latchpin/latchpin-android/actions/runs/50835017332) unsigned APKs matched byte for byte at the reviewed commit. SHA-256 `eaa474aba3a65d2119d7be6d70fe3d2a37f1601207701fe46afcc90c4f4e0a3d`. An earlier incremental build differed in DEX and ART profile bytes. Repeat clean comparisons for the release tag.
+- [x] [Tests](https://github.com/latchpin/latchpin-android/actions/runs/50835017370) passed with 247 JVM tests, 22 API 37 emulator tests, five harness and badge tests and 100% across all five coverage measures. Local F-Droid source and APK scans reported zero findings.
+
+## Before 1.0 distribution
+
+- [ ] Check motion-only suspend and delayed watchdog ticks, real provider or recorder failure, notification swipe, lock-screen authenticated Stop and remote signal delivery. Record which hardware failure modes remain unverified. A healthy lens prevents group rebind. A later loss during unstable-alert suppression may appear only in ongoing status and heartbeats.
+- [ ] **R5 · Private reporting.** Establish and verify a confidential reporting route, then update [security guidance](../SECURITY.md). Keep public GitHub Issues for non-sensitive reports.
+- [ ] Confirm the model names, responsibilities and human acceptance testing described in [AI usage](../AI_USAGE.md).
+- [ ] Complete [dependency and artwork review](dependencies.md), including native source provenance and notices for SQLCipher, Matrix Rust and JNA, and confirm branding rights.
+- [ ] Prepare public tagged source, descriptions, synthetic screenshots, icon, changelog and F-Droid metadata. Verify an independent F-Droid build from that tag and resolve submission issues.
+- [ ] Choose F-Droid signing or reproducible upstream signing. Pin workflow actions by commit before using CI artifacts for signing. Keep production keys and signing offline. For upstream signing, protect backups, publish the certificate fingerprint and verify reproducibility against the release tag.
+- [x] Rehearse the production application ID upgrade from build 13 to 14 on a disposable emulator with a test key. The original installation time was preserved.
+- [ ] Verify the final distribution certificate, installation and upgrade path. Debug and production packages have separate IDs. Review battery guidance, limitations and privacy disclosures before submission.
 
 See [F-Droid inclusion policy](https://f-droid.org/docs/Inclusion_Policy/) and [reproducible builds](https://f-droid.org/en/docs/Reproducible_Builds/).
 

@@ -20,6 +20,7 @@
     <string name="lp_release">Pre-release. Sensitivity and battery use are still being evaluated. Stop clears previews and the sound chart. Enabled alerts may send event details and media. Attachments can remain after Stop.</string>
     <string name="lp_channel_name">Monitoring status</string>
     <string name="lp_channel_description">Shows the Latchpin countdown and active inputs. Use Stop to end monitoring.</string>
+    <string name="lp_public_starting">Latchpin is starting</string>
     <string name="lp_notif_title">Latchpin is monitoring</string>
     <string name="lp_notif_inputs">%1$s · Started %2$s · Tap to open</string>
     <string name="lp_notif_stop">Stop</string>

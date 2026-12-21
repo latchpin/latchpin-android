@@ -25,6 +25,17 @@ class DeviceSuiteTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 suite.verify(bad, expected)
 
+    def test_missing_fixture_arguments_must_report_assumptions(self):
+        result = "".join(f"INSTRUMENTATION_STATUS: class={case.split('#')[0]}\n"
+                         f"INSTRUMENTATION_STATUS: test={case.split('#')[1]}\n"
+                         "INSTRUMENTATION_STATUS_CODE: -4\n" for case in suite.GATED)
+        result += "INSTRUMENTATION_CODE: -1\n"
+        suite.verify(result, suite.GATED, expected_status=-4)
+        with self.assertRaises(ValueError):
+            suite.verify(result, suite.GATED)
+        with self.assertRaises(ValueError):
+            suite.verify(result.replace("CODE: -4", "CODE: 0", 1), suite.GATED, expected_status=-4)
+
     def test_fixtures_exercise_wal_and_actual_rollback(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

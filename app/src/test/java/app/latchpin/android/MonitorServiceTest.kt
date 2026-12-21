@@ -1346,6 +1346,62 @@ class MonitorServiceTest {
         command(MonitorService.STOP)
     }
 
+    @Test fun alternatingMalformedFramesStillDetectMotion() {
+        val cameras = armedPair()
+        val front = cameras.getValue(CameraSelector.DEFAULT_FRONT_CAMERA)
+        val bad = mock(ImageProxy::class.java)
+        `when`(bad.planes).thenReturn(emptyArray())
+        repeat(8) {
+            front.analyze(bad)
+            tick(200)
+            front.analyze(frame(if (it % 2 == 0) 200 else 80))
+            cameras.getValue(CameraSelector.DEFAULT_BACK_CAMERA).analyze(frame(80))
+            sample(10f)
+            tick(200)
+        }
+        assertTrue(app.status.value.unavailable.isEmpty())
+        command(MonitorService.STOP)
+        assertEquals(listOf(Kind.STOP, Kind.FRONT_CAMERA, Kind.START), rows(3).map { it.kind })
+    }
+
+    @Test fun cameraDoesNotCompareAcrossAFiveSecondTimeout() {
+        val changes = mutableListOf<Float>()
+        val monitor = CameraMonitor({ delta, _ -> changes.add(delta) }, { fail() }) { _, _ -> }
+        try {
+            monitor.analyze(frame(80))
+            repeat(3) {
+                tick(5001)
+                monitor.analyze(frame(200))
+                assertTrue("Isolated frames cannot sustain detection", monitor.stale(SystemClock.elapsedRealtime()))
+            }
+            assertTrue(changes.isEmpty())
+            tick(200)
+            monitor.analyze(frame(80))
+            assertEquals(listOf(100f), changes)
+        } finally { monitor.close() }
+    }
+
+    @Test fun publicMonitoringNoticeHidesNamesFailuresAndActions() {
+        app.alerts.save(emptyMap(), "Private hallway")
+        val provider = pair()
+        fun checkPublic(title: String) {
+            val notice = notifications.activeNotifications.single { it.id == 1 }.notification
+            assertTrue(notice.extras.getString(Notification.EXTRA_TITLE)!!.contains("Private hallway"))
+            assertEquals(Notification.VISIBILITY_PRIVATE, notice.visibility)
+            val redacted = requireNotNull(notice.publicVersion)
+            assertEquals(title, redacted.extras.getString(Notification.EXTRA_TITLE))
+            assertNull(redacted.extras.getCharSequence(Notification.EXTRA_TEXT))
+            assertTrue(redacted.actions.isNullOrEmpty())
+            assertNull(redacted.contentIntent)
+            assertNotEquals(0, redacted.flags and Notification.FLAG_ONGOING_EVENT)
+        }
+        checkPublic("Latchpin is starting")
+        val cameras = armedPair(provider)
+        repeat(8) { sample(10f); cameras.getValue(CameraSelector.DEFAULT_BACK_CAMERA).analyze(frame(80)); tick() }
+        assertTrue(Kind.FRONT_CAMERA in app.status.value.unavailable)
+        checkPublic("Latchpin is monitoring")
+    }
+
     @Test fun alternatingMalformedFramesDoNotFloodHistory() {
         val cameras = armedPair()
         val bad = mock(ImageProxy::class.java)
