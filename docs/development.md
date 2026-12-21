@@ -37,12 +37,17 @@ Use a fresh API 37 emulator with no Android screen lock, no installed debug app,
 ```sh
 python3 .github/check_version.py
 python3 -B .github/test_device_suite.py
+python3 -B .github/test_coverage_badge.py
 ./gradlew verifyCoverage lintDebug assembleDebug assembleDebugAndroidTest assembleRelease
 python3 .github/check_unsigned_apk.py app/build/outputs/apk/release/app-release-unsigned.apk
 python3 -B .github/device_suite.py emulator-5582
 ```
 
-The harness refuses physical devices and existing debug installations. It stages a synthetic database with outstanding WAL writes, a hot rollback journal and the notification grant for the no-lock check. It verifies each instrumentation result, then revokes notification permission. It does not grant camera or microphone access. The full workflow runs on pushes, pull requests and manual dispatch. CI retains the test reports, debug app and unsigned release APK. Production keys stay offline. Physical smoke checks and the maintainer’s extended testing are separate.
+The harness refuses physical devices and existing debug installations. It stages a synthetic database with outstanding WAL writes, a hot rollback journal and the notification grant for the no-lock check. It verifies each instrumentation result, then revokes notification permission. It does not grant camera or microphone access. Both workflows run on pushes, pull requests and manual dispatch. CI retains the test reports, debug app and unsigned release APK. Production keys stay offline. Physical smoke checks and the maintainer’s extended testing are separate.
+
+## Coverage badge
+
+The README links to separate Build and Tests runs on main. Build checks lint and produces APKs. Tests runs the JVM and emulator suites and enforces coverage. The checked-in coverage badge shows the lowest whole percentage across JaCoCo lines, branches, instructions, methods and classes. CI compares it with the actual report. A failed run leaves the last committed measurement visible. To regenerate it after a successful `./gradlew verifyCoverage`, run `python3 .github/coverage_badge.py > .github/coverage.svg`.
 
 ## Optional camera and microphone monitoring
 

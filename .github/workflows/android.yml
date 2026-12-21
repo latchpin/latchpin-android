@@ -15,6 +15,7 @@ jobs:
         run: |
           python3 .github/check_version.py
           python3 -B .github/test_device_suite.py
+          python3 -B .github/test_coverage_badge.py
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -23,10 +24,10 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-37.0 build-tools;36.0.0'
           log-accepted-android-sdk-licenses: 'false'
-      - name: JVM tests, coverage, lint and builds
-        run: ./gradlew verifyCoverage lintDebug assembleDebug assembleDebugAndroidTest assembleRelease --continue
-      - name: Verify unsigned release
-        run: python3 .github/check_unsigned_apk.py app/build/outputs/apk/release/app-release-unsigned.apk
+      - name: JVM tests and full coverage
+        run: ./gradlew verifyCoverage assembleDebug assembleDebugAndroidTest --continue
+      - name: Verify README coverage badge
+        run: python3 .github/coverage_badge.py | diff -u .github/coverage.svg -
       - name: Run full API 37 instrumentation suite
         timeout-minutes: 15
         run: |
@@ -61,21 +62,10 @@ jobs:
           tail -80 "$RUNNER_TEMP/emulator.log"
           exit 1
       - uses: actions/upload-artifact@v6
-        with:
-          name: latchpin-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v6
-        with:
-          name: latchpin-unsigned
-          path: app/build/outputs/apk/release/app-release-unsigned.apk
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: latchpin-checks
           path: |
             app/build/reports/jacoco/debugCoverage/
             app/build/reports/tests/testDebugUnitTest/
-            app/build/reports/lint-results-debug.*
             app/build/reports/device-suite.txt

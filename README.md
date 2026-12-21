@@ -2,7 +2,9 @@
 
 # Latchpin
 
+[![Build passing or failing on main](https://github.com/latchpin/latchpin-android/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/latchpin/latchpin-android/actions/workflows/build.yml?query=branch%3Amain)
 [![Tests passing or failing on main](https://github.com/latchpin/latchpin-android/actions/workflows/android.yml/badge.svg?branch=main)](https://github.com/latchpin/latchpin-android/actions/workflows/android.yml?query=branch%3Amain)
+[![Code coverage](.github/coverage.svg)](docs/development.md#coverage-badge)
 
 **Turn a spare Android phone into a motion, sound, and power monitor.**
 
