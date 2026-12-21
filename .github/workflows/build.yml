@@ -27,9 +27,15 @@ jobs:
           release=app/build/outputs/apk/release
           python3 .github/check_unsigned_apk.py "$release/app-release-unsigned.apk"
           read -r version code < <(python3 -c 'import json, sys; v = json.load(open(sys.argv[1]))["elements"][0]; print(v["versionName"], v["versionCode"])' "$release/output-metadata.json")
-          bash -n tools/test-signing.sh
-          bash tools/latchpin-sign.sh stage --apk "$release/app-release-unsigned.apk" \
-            --version "$version" --code "$code" --out "$RUNNER_TEMP/latchpin-input"
+          apk="$release/app-release-unsigned.apk"
+          badging=$(aapt2 dump badging "$apk")
+          [[ $badging == "package: name='dev.latchpin.android' versionCode='$code' versionName='$version'"* ]] || exit 1
+          if grep -q '^application-debuggable' <<< "$badging"; then exit 1; fi
+          zipalign -c -P 16 4 "$apk"
+          mkdir "$RUNNER_TEMP/latchpin-input"
+          (cd "$release" && sha256sum app-release-unsigned.apk) > "$RUNNER_TEMP/latchpin-input/SHA256SUMS"
+          cp "$apk" "$RUNNER_TEMP/latchpin-input/"
+          (cd "$RUNNER_TEMP/latchpin-input" && sha256sum -c SHA256SUMS)
       - uses: actions/upload-artifact@v6
         with:
           name: latchpin-debug

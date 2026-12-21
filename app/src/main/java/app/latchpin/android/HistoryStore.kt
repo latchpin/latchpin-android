@@ -178,13 +178,18 @@ internal class HistoryStore(
                 }
             }
             if (!installed) check(metadata.edit().putBoolean("ready",true).commit())
-            if (legacy.exists()) check(context.deleteDatabase(OLD))
-            // A crash can interrupt deletion after SQLite removes the main file.
-            // Only clean known leftovers after a ready history opens successfully.
-            else if (installed) {
+            if (legacy.exists()) {
+                check(context.deleteDatabase(OLD))
+            } else if (installed) {
+                // A crash can leave sidecars after SQLite removes the main file.
+                // Retry each leftover independently whenever this ready history opens.
                 for (suffix in listOf("-journal", "-wal", "-shm", ".recovery", ".recovery-journal",
                     ".recovery-wal", ".recovery-shm")) {
-                    java.nio.file.Files.deleteIfExists(java.io.File(legacy.path + suffix).toPath())
+                    try {
+                        java.nio.file.Files.deleteIfExists(java.io.File(legacy.path + suffix).toPath())
+                    } catch (_: Exception) {
+                        android.util.Log.w("LatchpinHistory", "Legacy cleanup deferred for $suffix")
+                    }
                 }
             }
             return db

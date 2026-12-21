@@ -81,7 +81,7 @@ Stopping clears live previews and incomplete recordings. Completed attachments c
 
 Release APKs use `dev.latchpin.android`. Debug APKs use `dev.latchpin.android.debug`. Earlier builds under `app.latchpin.android` or its debug variant stay installed separately. Their history and alert credentials stay in the old app. Keep it installed until you’ve reviewed your data and set up the new app. If both launchers look alike, check the package ID before monitoring.
 
-Maintainers can follow the [offline Tails signing guide](SIGNING.md) to prepare, sign and verify release APKs. GitHub Actions provides an unsigned release artifact for comparison.
+GitHub Actions publishes an unsigned APK for independent comparison. Maintainers handle production signing offline in the separate private `latchpin/signing-infrastructure` repository.
 
 ## Build from source
 

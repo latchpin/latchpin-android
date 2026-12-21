@@ -32,6 +32,23 @@ class HistoryTest {
         }
     }
 
+    @Test fun cleanupFailureDoesNotBlockHistory() = runBlocking<Unit>(Dispatchers.IO) {
+        seed()
+        store().open().close()
+        val base = app.getDatabasePath("events.db").path
+        val blocked = java.io.File(base + "-wal")
+        assertTrue(blocked.mkdir())
+        val child = blocked.resolve("preserve").apply { writeText("keep") }
+        val later = java.io.File(base + "-shm").apply { writeText("legacy") }
+        val db = store().open()
+        try {
+            assertEquals(42L, db.timeline().latest()!!.id)
+            assertEquals("t", db.timeline().pending().single().ticket)
+            assertEquals("keep", child.readText())
+            assertFalse(later.exists())
+        } finally { db.close() }
+    }
+
     @Test fun removesOnlyLegacySidecarsAfterVerifiedMigration() = runBlocking<Unit>(Dispatchers.IO) {
         seed()
         store().open().close()

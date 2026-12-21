@@ -22,7 +22,7 @@ The **Google Pixel 7** is the selected GrapheneOS reference phone. Physical smok
 
 The installed package ID and Kotlin namespace have different jobs. Keep Kotlin classes, the instrumentation test class names, Room schema directory and coverage filters under `app.latchpin.android`. The emulator harness installs `dev.latchpin.android.debug` and runs `dev.latchpin.android.debug.test/androidx.test.runner.AndroidJUnitRunner`. Older fixture and field notes refer to the app IDs used at the time.
 
-Follow [offline signing on Tails](../SIGNING.md) for production. Build validates the unsigned package and transfer step. Use `bash tools/test-signing.sh` for a local disposable-key rehearsal with Build Tools and Expect available. Keep keys out of the repository, CI and transfer media.
+Build verifies the unsigned release package, metadata, alignment and transfer checksum. Maintainers use the separate private `latchpin/signing-infrastructure` repository for offline signing and disposable-key rehearsals. Keep private keys out of this checkout, CI and transfer media.
 
 ## Run
 

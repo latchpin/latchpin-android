@@ -17,6 +17,10 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionName = "1.0.0-rc1"
     }
+    // JNA also distributes legacy ABIs outside the supported Android device set.
+    packaging {
+        jniLibs.excludes += setOf("lib/armeabi/**", "lib/mips/**", "lib/mips64/**")
+    }
     dependenciesInfo {
         includeInApk = false
         includeInBundle = false

@@ -94,6 +94,33 @@ class RecoveryDeviceTest {
         upgraded.close()
     }
 
+    @Test fun cleanupFailureDoesNotBlockHistory() = fixture {
+        val db = HistoryStore(context).open()
+        try {
+            db.timeline().enqueue(Entry("preserved", Kind.MOTION), mapOf(Target.LOCAL to "original"))
+        } finally { db.close() }
+        val base = app.getDatabasePath(legacy).path
+        val blocked = java.io.File(base + "-wal")
+        val child = blocked.resolve("preserve")
+        val later = java.io.File(base + "-shm")
+        try {
+            assertTrue(blocked.mkdir())
+            child.writeText("keep")
+            later.writeText("legacy")
+            val next = HistoryStore(context).open()
+            try {
+                assertEquals("preserved", next.timeline().latest()!!.session)
+                assertEquals("original", next.timeline().pending().single().revision)
+                assertEquals("keep", child.readText())
+                assertFalse(later.exists())
+            } finally { next.close() }
+        } finally {
+            child.delete()
+            blocked.delete()
+            later.delete()
+        }
+    }
+
     @Test fun orphanedLegacyFilesRemovedWithoutChangingEncryptedHistory() = fixture {
         val db = HistoryStore(context).open()
         try {

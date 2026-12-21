@@ -9,6 +9,8 @@ The distribution target is the main F-Droid repository. The [original feature ma
 - [x] Review [build 15](https://github.com/latchpin/latchpin-android/commit/a619712a382ce44f1b06f595bc06c0ea46dd545bd5ac32e0066fe254f29c8214). Claude confirmed the four earlier fixes and recommended proceeding to RC1.
 - [x] **H1** Block Start during a history switch, including permission callbacks and queued service requests. Ignore a late history approval during monitoring. This prevents new overlapping sessions. It cannot reconstruct interruptions from an older build.
 - [x] **H2** Clean up known legacy database remnants after reopening a ready history. Verify the stored event and pending delivery survive.
+- [x] **H2a** Isolate failures when cleaning leftover migration files. Test that the encrypted history and its pending delivery remain accessible and other files are still cleaned up.
+- [x] **D2** Remove obsolete JNA architectures and inventory the AndroidX native libraries. Independent source verification remains open.
 - [x] **T1** Check fixture prerequisites first and verify the negative controls cover the gated tests.
 - [x] **N1 and N2** Harden ntfy attachment headers and document strict camera validation during the countdown.
 - [ ] Before tagging, verify camera and mic recovery in one session on the Pixel. Check that motion continues when camera access is blocked, that one interruption produces no unstable warning and that both lenses recover. Check public notification visibility, lock-screen redaction and authenticated Stop. Record settings and any cases left unverified.
@@ -84,7 +86,7 @@ The reviewed [commit](https://github.com/latchpin/latchpin-android/commit/0b74d6
 - [ ] Confirm the model names, responsibilities and human acceptance testing described in [AI usage](../AI_USAGE.md).
 - [ ] Complete [dependency and artwork review](dependencies.md), including native source provenance and notices for SQLCipher, Matrix Rust and JNA, and confirm branding rights.
 - [ ] Prepare public tagged source, descriptions, synthetic screenshots, icon, changelog and F-Droid metadata. Verify an independent F-Droid build from that tag and resolve submission issues.
-- [x] Configure `dev.latchpin.android` and its separate debug ID. Add [offline developer signing on Tails](../SIGNING.md) and rehearse with disposable keys.
+- [x] Configure `dev.latchpin.android` and its separate debug ID. Move signing to the private signing-infrastructure repository and rehearse with disposable keys.
 - [ ] Confirm control of `latchpin.dev` before publication. Rehearse offline on Tails, generate the production identity, verify restored backups and publish the certificate fingerprint. Confirm upstream signing with F-Droid and reproduce the tagged APK independently. Keep production keys and signing offline. Pin workflow actions by commit before using CI artifacts for signing.
 - [x] Rehearse the former `app.latchpin.android` upgrade from build 13 to 14 on a disposable emulator with a test key. The original installation time was preserved.
 - [ ] Verify the final distribution certificate, fresh installation and subsequent upgrade within `dev.latchpin.android`. Debug and production packages have separate IDs. Review battery guidance, limitations and privacy disclosures before submission.

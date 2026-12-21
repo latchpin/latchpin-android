@@ -2,8 +2,10 @@
 
 ## 1.0.0-rc1 · Build 16
 
+- A leftover file that cannot be deleted no longer blocks access to a verified encrypted history. Latchpin retries cleanup when the history reopens.
+- Removed three obsolete JNA architectures and added an APK check for the full native library inventory.
 - Changed the release and debug IDs to `dev.latchpin.android` and `dev.latchpin.android.debug` in preparation for F-Droid. Earlier builds, including RC1 artifacts made before this change, use separate storage. Check the package ID as well as the version.
-- Added an [offline signing guide](SIGNING.md) and command-line tools for staging APKs, generating and checking a key, signing and verifying releases.
+- Moved offline release signing to the separate signing-infrastructure repository. Android CI checks unsigned artifacts independently.
 
 - Monitoring stays off while Latchpin checks or queues a switch to an earlier history. Restart Latchpin to complete the switch. This keeps an unexpected restart from separating an active session from its history and pending alerts.
 - When a previously initialized encrypted history opens successfully and the old database is gone, Latchpin cleans up leftover SQLite journals, write-ahead logs and migration scratch files.
