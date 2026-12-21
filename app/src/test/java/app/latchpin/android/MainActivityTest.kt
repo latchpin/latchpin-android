@@ -592,7 +592,11 @@ class MainActivityTest {
     }
 
     @Test fun earlierSelectionRequiresAuthenticationBeforeScheduling() {
-        app.earlier.value=listOf("history.db")
+        // Startup refreshes earlier histories on the serial writer. Seed after that refresh.
+        val application = app
+        val histories = listOf("history.db")
+        application.write { application.earlier.value = histories }
+        ui.waitUntil(5000) { application.earlier.value == histories }
         ui.onNodeWithContentDescription("Settings").performClick()
         interceptPrompt { callback ->
             fun request()=ui.onNodeWithText("Use earlier history",substring=true).performScrollTo().performClick()
