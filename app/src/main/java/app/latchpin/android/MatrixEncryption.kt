@@ -46,7 +46,7 @@ private fun MatrixWire.content(entry: Entry, media: ByteArray?, sensorName: Stri
             .put("key_ops",JSONArray(listOf("encrypt","decrypt"))).put("k",url64(key))
         val file = JSONObject().put("v","v2").put("url",uri).put("iv",b64(iv)).put("key",jwk)
             .put("hashes",JSONObject().put("sha256",b64(digest(encrypted))))
-        val audio = entry.kind == Kind.AUDIO
+        val audio = entry.kind.audio
         content.put("msgtype",if (audio) "m.audio" else "m.image").put("file",file)
             .put("filename",if (audio) "latchpin.wav" else "latchpin.jpg")
             .put("info",JSONObject().put("size",media.size).put("mimetype",if (audio) "audio/wav" else "image/jpeg"))

@@ -8,7 +8,7 @@ Leave the phone on a desk, plug it in, and start monitoring. If someone picks it
 
 Latchpin works offline on **Android 13 or later** and is designed with GrapheneOS in mind. Camera, microphone, and alerts are all off by default.
 
-> **0.7.1-dev · Early preview**
+> **0.8-dev · Early preview**
 >
 > Latchpin is available to [build from source](#build-from-source). We're still testing how reliably it runs with the screen off and how much battery it uses overnight. Don't rely on it as your only alarm.
 
@@ -37,7 +37,9 @@ Getting too many alerts? Raise **Alert margin** for movement and sound, or raise
 
 ## Choose where alerts go
 
-Open **Settings → Notification hub** while monitoring is off. If you use several phones, give each a **Sensor name** like `Hallway` or `Garage`. You’ll see that name on monitoring notifications and every alert. Choose which events go where. You can also ask for a regular check-in so you know monitoring is still running.
+Open **Settings → Notification hub** while monitoring is off. If you use several phones, give each a **Sensor name** like `Hallway` or `Garage`. You’ll see that name on monitoring notifications and every alert. Choose which events go where. The start message lists the active inputs, sensitivity, network status, battery level when available, and that destination’s heartbeat interval. If the phone loses internet during monitoring, Latchpin logs the outage and alerts you when it detects a connection again.
+
+Turn on **Heartbeat** to receive regular status updates. **Heartbeat photos** and **Heartbeat audio** are separate choices, off by default. They can send a fresh photo from each active camera and the last 30 seconds of microphone audio even when nothing triggered an event. Enable the matching Camera or Sound filter and select the input before starting.
 
 - **Android** shows alerts on the monitoring phone.
 - **Matrix** sends end-to-end encrypted messages and attachments to a verified device. If verification or encryption fails, Matrix delivery stops. [Set up Matrix with Element X](docs/notification-hub.md#matrix-setup).
@@ -63,4 +65,4 @@ Open the project in Android Studio with JDK 21, Android SDK Platform 37.0, and B
 
 You'll find the app at `app/build/outputs/apk/debug/app-debug.apk`. Debug and release builds have separate settings, permissions, and event logs.
 
-For build checks, sensor calculations, and device tests, see the [developer guide](docs/development.md). The [original feature map](docs/haven-feature-map.txt) describes the inspiration from Haven and the longer-term plans. A project license hasn't been selected yet.
+For build checks, sensor calculations, and device tests, see the [developer guide](docs/development.md). See the proposed [roadmap to 1.0](docs/roadmap.md). The [original feature map](docs/haven-feature-map.txt) describes the inspiration from Haven and the longer-term plans. A project license hasn't been selected yet.

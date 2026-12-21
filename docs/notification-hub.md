@@ -1,4 +1,4 @@
-# Notification hub · 0.7.1-dev
+# Notification hub · 0.8-dev
 
 Open **Settings → Notification hub** while Latchpin is off. Turn on any combination of Android alerts, ntfy and Matrix. Each destination has independent switches for device motion, camera, sound and power. Choose at least one event type. All destinations, attachments and heartbeats start disabled. Save changes before starting. Back discards edits. The controls do not start a session or grant sensor access.
 
@@ -51,6 +51,20 @@ The sender refreshes device keys and checks both the supplied fingerprint and th
 
 The Android emulator exercised two real Rust crypto stores with a simulated relay, matching seven-symbol comparisons with each side starting SAS, a changed fingerprint, an interrupted key send, identity reuse, nine alert kinds and byte-for-byte decryption of synthetic attachments. JVM tests also cover wrong algorithms, membership changes, storage and network failures, old settings, status and retry handling. Live federation, Element client trust policies and physical GrapheneOS delivery remain unverified.
 
+## Internet and status checks
+
+While armed, Latchpin checks Android’s validated default network every five seconds using ACCESS_NETWORK_STATE. It sends no probe and records no network identifiers. Starting offline does not create a false outage. An online-to-offline transition adds one local loss event. The first detected recovery logs a second event and queues an alert with both UTC times for each enabled destination. The usual retry policy applies. Unknown access leaves the previous transition state intact.
+
+Short drops between checks may be missed. Android validation can lag or differ from reachability of a particular server. Suspension can delay checks. Checks end with monitoring. If the session ends before recovery, the loss stays in the log and no background reconnection task runs.
+
+Start and heartbeat messages report the active inputs, internet status, battery percentage when available, sensitivity margin, camera threshold when applicable and the receiving destination’s heartbeat schedule. A disabled heartbeat is marked off. No other destination’s schedule or account details are shared.
+
+### Heartbeat attachments
+
+While off, select a destination and enable **Heartbeat**. Choose **Heartbeat photos** and/or **Heartbeat audio** independently. Both default to off, including after upgrading. The corresponding Camera or Sound event filter and session input must be enabled. These switches never open sensors. Event attachments and heartbeat attachments have separate consent.
+
+Each check-in starts with a status message. Audio uses the preceding 30 seconds from the rolling buffer. Each selected camera contributes the next valid frame, even if nothing moved. Each attachment has its own delivery receipt and can arrive separately. Missing audio history or an image conversion failure leaves a text message. A missing camera frame may leave the check-in without a photo. Stop discards pending captures. Unsent heartbeat jobs expire outside their session. Messages in flight and completed attachments have the same limitations as event media. Matrix encrypts text and files. An ntfy server can read both.
+
 ## Event behavior
 
 Every enabled destination gets a start message after calibration succeeds and a stop message on a normal Stop or known monitoring failure. Cancelling the countdown sends neither. Force-stop, reboot, abrupt power loss and OS termination can prevent a final notification. Power events mean a charger connection or disconnection observed by Android while armed.
@@ -63,6 +77,6 @@ The notification shows a picture or a Play clip action for local media. The ten 
 
 ## Delivery and verification
 
-Room schema 3 adds one delivery row per event and destination in the same transaction as the event. Migration leaves prior entries alone. Independent workers send after commit. Posted means submitted to Android. Accepted means a successful HTTP response. Neither is a read receipt. Temporary failures retry after 15 seconds and then 60 seconds while the process survives. Use Retry pending alerts while idle to retry remaining queued or failed work. Changing a route invalidates pending work for the old settings. In-flight requests may finish. Attachments may be unavailable on retry. An ambiguous network failure can duplicate an ntfy alert or Matrix media upload.
+Room schema 4 adds an optional status description while preserving events and pending deliveries. Schema 3 added one delivery row per event and destination in the same transaction as the event. Migration leaves prior entries alone. Independent workers send after commit. Posted means submitted to Android. Accepted means a successful HTTP response. Neither is a read receipt. Temporary failures retry after 15 seconds and then 60 seconds while the process survives. Use Retry pending alerts while idle to retry remaining queued or failed work. Changing a route invalidates pending work for the old settings. In-flight requests may finish. Attachments may be unavailable on retry. An ambiguous network failure can duplicate an ntfy alert or Matrix media upload.
 
 Tests use fabricated sensor data, private test databases, simulated HTTP connections and Android's emulator. Public discovery metadata was checked. Registration, sign-in, refresh and delivery tests used simulated servers. No real accounts were used. Matrix client caption behavior, ntfy attachment settings, server authentication, GrapheneOS delivery, real microphone timing, acoustics, sensor sensitivity and overnight battery use remain device or integration checks.

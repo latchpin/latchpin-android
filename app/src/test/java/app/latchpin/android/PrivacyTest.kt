@@ -34,6 +34,7 @@ class PrivacyTest {
         assertEquals(setOf(
             "android.permission.POST_NOTIFICATIONS",
             "android.permission.INTERNET",
+            "android.permission.ACCESS_NETWORK_STATE",
             "android.permission.CAMERA",
             "android.permission.RECORD_AUDIO",
             "android.permission.FOREGROUND_SERVICE_CAMERA",

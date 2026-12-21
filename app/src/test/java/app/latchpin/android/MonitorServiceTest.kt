@@ -823,8 +823,8 @@ class MonitorServiceTest {
         assertEquals(setOf(Kind.STOP, Kind.HEARTBEAT, Kind.ARMED),tickets.map { it.kind }.toSet())
     }
 
-    private fun finishedAlerts() = runBlocking {
-        withTimeout(5000) { app.receipts.first { it.size == 3 && it.none { item -> item.state == "Queued" } } }
+    private fun finishedAlerts(count: Int = 3) = runBlocking {
+        withTimeout(5000) { app.receipts.first { it.size == count && it.none { item -> item.state == "Queued" } } }
     }
 
     @Test fun explicitCameraAttachmentUsesTriggerFrame() {
@@ -884,4 +884,119 @@ class MonitorServiceTest {
         command(MonitorService.STOP)
         assertNull(app.alerts.activeSession)
     }
+
+    @Test fun startAndHeartbeatReportActualConfiguration() {
+        app.alerts.save(mapOf(Target.LOCAL to Route(true,heartbeat=true,minutes=1)))
+        arm()
+        shadowOf(service.getSystemService(BatteryManager::class.java)!!)
+            .setIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY, 57)
+        repeat(60) { sample(10f); tick() }
+        assertTrue(rows(3).first().details!!.contains("Battery 57%"))
+        runBlocking { withTimeout(5000) { app.receipts.first { it.size == 2 && it.all { r -> r.state=="Posted" } } } }
+        val texts = notifications.activeNotifications.filter { it.id != 1 }.map {
+            it.notification.extras.getString(Notification.EXTRA_TEXT)!!
+        }
+        assertEquals(2,texts.size)
+        for (text in texts) {
+            assertTrue(text,text.contains("Accelerometer and power"))
+            assertTrue(text,text.contains("Heartbeat every 1 min"))
+            assertFalse(text.contains("Microphone"))
+        }
+        command(MonitorService.STOP)
+        finishedAlerts(3)
+    }
+
+    @Test fun validatedNetworkIsObservableWithoutAnExternalProbe() {
+        assertEquals(android.content.pm.PackageManager.PERMISSION_GRANTED,
+            app.packageManager.checkPermission("android.permission.ACCESS_NETWORK_STATE",app.packageName))
+    }
+
+
+    @Test fun outageOnceThenAlertOnRecoveryAndOnlyWhileArmed() {
+        service.internet()
+        var connected = true
+        var checks = 0
+        service.internet = { checks++; connected }
+        app.alerts.save(mapOf(Target.LOCAL to Route(true)))
+        arm()
+        assertEquals(1,checks)
+        connected = false
+        repeat(10) { sample(10f); tick() }
+        assertEquals(listOf(Kind.INTERNET_LOST,Kind.ARMED,Kind.START),rows(3).map { it.kind })
+        assertEquals(1,runBlocking { app.receipts.first() }.size)
+        connected = true
+        repeat(5) { sample(10f); tick() }
+        assertEquals(Kind.INTERNET_RESTORED,rows(4).first().kind)
+        command(MonitorService.STOP)
+        val jobs = finishedAlerts()
+        assertEquals(1,jobs.count { it.kind == Kind.INTERNET_RESTORED })
+        val notice = notifications.activeNotifications.map { it.notification.extras.getString(Notification.EXTRA_TEXT)!! }
+        assertTrue(notice.any { it.contains("Internet restored") && it.contains("lost at") })
+        tick(10000)
+        assertEquals(4,checks)
+    }
+
+    @Test fun heartbeatAudioUsesPreviousThirtySecondsWithoutEnablingSoundEventMedia() {
+        app.alerts.save(mapOf(Target.LOCAL to Route(true,heartbeat=true,minutes=1,beatAudio=true)))
+        amplitude = 200
+        micSession()
+        tick(3000)
+        repeat(10) { sample(10f); tick(20) }
+        repeat(62) { sample(10f); tick() }
+        val audio = rows(4).single { it.kind == Kind.PULSE_AUDIO }
+        runBlocking { withTimeout(5000) { while (app.alerts.attachment(audio.id)==null) delay(10) } }
+        assertEquals(960044,app.alerts.attachment(audio.id)!!.size)
+        assertTrue(audio.details!!.contains("Microphone"))
+        assertFalse(app.alerts.wantsMedia(Source.SOUND))
+        amplitude = 12000
+        tick(100)
+        val soundEvent = rows(5).first()
+        assertEquals(Kind.AUDIO,soundEvent.kind)
+        command(MonitorService.STOP)
+        finishedAlerts(5)
+        assertNull(app.alerts.attachment(soundEvent.id))
+    }
+
+    @Test fun heartbeatPhotosUseNextFrameOfEachActiveLensWithoutMotion() {
+        app.alerts.save(mapOf(Target.LOCAL to Route(true,heartbeat=true,minutes=1,beatPhotos=true)))
+        val feeds = feeds(pair())
+        tick(3000)
+        repeat(10) { sample(10f); tick(20) }
+        repeat(4) {
+            feeds.values.forEach { it.analyze(frame(90)) }
+            tick(250)
+        }
+        repeat(63) {
+            sample(10f)
+            feeds.values.forEach { it.analyze(frame(90)) }
+            tick()
+        }
+        val pictures = rows(5).take(2)
+        assertEquals(setOf(Kind.PULSE_FRONT,Kind.PULSE_REAR),pictures.map { it.kind }.toSet())
+        for (pic in pictures) {
+            runBlocking { withTimeout(5000) { while (app.alerts.attachment(pic.id)==null) delay(10) } }
+            assertTrue(pic.details!!.contains("Front + rear"))
+        }
+        command(MonitorService.STOP)
+        finishedAlerts(5)
+    }
+
+
+    @Test fun eventConsentDoesNotAllowHeartbeatCapture() {
+        shadowOf(service.getSystemService(BatteryManager::class.java)!!)
+            .setIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY, 101)
+        app.alerts.save(mapOf(Target.LOCAL to Route(true,media=true,heartbeat=true,minutes=1)))
+        amplitude = 200
+        micSession()
+        tick(3000)
+        repeat(10) { sample(10f); tick(20) }
+        repeat(62) { sample(10f); tick() }
+        val pulse = rows(3).first()
+        assertEquals(Kind.HEARTBEAT,pulse.kind)
+        assertFalse(pulse.details!!.contains("Battery"))
+        command(MonitorService.STOP)
+        finishedAlerts()
+        assertNull(app.alerts.attachment(pulse.id))
+    }
+
 }

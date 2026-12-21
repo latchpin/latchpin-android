@@ -358,7 +358,7 @@ private fun StatusCard(status: Status, latest: Entry?, enabled: Boolean, action:
                 val routes by hub.routes.collectAsStateWithLifecycle()
                 if (routes.isNotEmpty()) {
                     Detail("Alerts · " + routes.keys.joinToString { it.label })
-                    if (routes.values.any { it.media }) Detail("Attachments enabled. Selected cameras may share photos and the mic may share 30 s clips.")
+                    if (routes.values.any { it.media || it.allows(Kind.PULSE_AUDIO) || it.allows(Kind.PULSE_FRONT) }) Detail("Attachments enabled. Selected cameras may share photos and the mic may share 30 s clips.")
                 }
                 Detail(stringResource(R.string.lp_idle_body))
                 Detail("Monitoring requires a visible notification.")
@@ -396,6 +396,11 @@ private fun EventRow(row: Entry, format: DateFormat) {
         }
         if (triggered) Text("Threshold reached", style = MaterialTheme.typography.labelMedium, color = accent)
         Text(when (row.kind) {
+            Kind.INTERNET_LOST -> "Internet lost"
+            Kind.INTERNET_RESTORED -> "Internet restored"
+            Kind.PULSE_FRONT -> "Heartbeat · Front camera"
+            Kind.PULSE_REAR -> "Heartbeat · Rear camera"
+            Kind.PULSE_AUDIO -> "Heartbeat · Microphone"
             Kind.ARMED -> "Monitoring started"
             Kind.HEARTBEAT -> "Monitoring heartbeat"
             Kind.START -> "Arming started"

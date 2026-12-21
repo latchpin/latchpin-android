@@ -94,7 +94,12 @@ class NotificationHubTest {
         tap("Power")
         tap("Device motion")
         tap("Include photos and audio")
+        ui.onNodeWithText("Heartbeat photos").assertDoesNotExist()
         tap("Heartbeat")
+        ui.onNodeWithText("Heartbeat photos").assertIsOff()
+        ui.onNodeWithText("Heartbeat audio").assertIsOff()
+        tap("Heartbeat photos")
+        tap("Heartbeat audio")
         val minutes = ui.onNodeWithText("Minutes (1–1440)")
         minutes.performScrollTo().performTextReplacement("abc")
         ui.onNodeWithText("Save changes").performClick()
@@ -105,6 +110,9 @@ class NotificationHubTest {
         val local = app.alerts.routes.value.getValue(Target.LOCAL)
         assertEquals(10,local.minutes)
         assertTrue(local.heartbeat)
+        val saved = app.getSharedPreferences("alerts",0).getString("LOCAL","")!!
+        assertTrue(org.json.JSONObject(saved).getBoolean("beatAudio"))
+        assertTrue(org.json.JSONObject(saved).getBoolean("beatPhotos"))
         assertTrue(local.media)
         assertFalse(Source.MOTION in local.sources)
         ui.onNodeWithText("Attachments enabled", substring = true).assertExists()
@@ -267,4 +275,15 @@ class NotificationHubTest {
         assertTrue(first.routes.value.isEmpty())
         assertTrue(second.routes.value.containsKey(Target.LOCAL))
     }
+
+    @Test fun heartbeatOnlyDisclosureForEitherInput() {
+        for (audio in listOf(true,false)) {
+            val route = Route(true,heartbeat=true,beatAudio=audio,beatPhotos=!audio)
+            app.alerts.save(mapOf(Target.LOCAL to route))
+            ui.onNodeWithText("Attachments enabled",substring=true).assertExists()
+            app.alerts.save(mapOf(Target.LOCAL to Route(true)))
+            ui.onNodeWithText("Attachments enabled",substring=true).assertDoesNotExist()
+        }
+    }
+
 }

@@ -36,6 +36,8 @@ class AudioWindow {
         return pending.getOrPut(written + HALF) { CompletableFuture() }
     }
 
+    fun recent(): ByteArray? = if (written >= SIZE) wav() else null
+
     private fun wav(): ByteArray {
         val start = (written % SIZE).toInt()
         val file = ByteBuffer.allocate(44 + SIZE * 2).order(ByteOrder.LITTLE_ENDIAN)

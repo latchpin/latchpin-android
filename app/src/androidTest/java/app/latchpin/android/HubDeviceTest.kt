@@ -38,4 +38,26 @@ class HubDeviceTest {
             finally { reopened.close() }
         } finally { app.deleteDatabase(name) }
     }
+
+    @Test fun upgradeFromVersionThreePreservesHistoryAndQueuedJobs() {
+        val name = "hub-upgrade-v3.db"
+        try {
+            app.openOrCreateDatabase(name,0,null).use { old ->
+                old.execSQL("CREATE TABLE Entry (session TEXT NOT NULL, kind TEXT NOT NULL, time INTEGER NOT NULL, delta REAL, threshold REAL, id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, batteryPercent INTEGER)")
+                old.execSQL("CREATE TABLE Delivery (entryId INTEGER NOT NULL, target TEXT NOT NULL, revision TEXT NOT NULL, kind TEXT NOT NULL, ticket TEXT NOT NULL PRIMARY KEY, state TEXT NOT NULL)")
+                old.execSQL("INSERT INTO Entry VALUES ('s','ARMED',10,NULL,NULL,1,NULL)")
+                old.execSQL("INSERT INTO Delivery VALUES (1,'LOCAL','rev','ARMED','ticket','Queued')")
+                old.version = 3
+            }
+            val db = Room.databaseBuilder(app,EventDatabase::class.java,name).build()
+            try {
+                val log = db.timeline()
+                assertEquals(Entry("s",Kind.ARMED,10,id=1),log.latest())
+                assertEquals("ticket",log.pending().single().ticket)
+                log.append(Entry("s",Kind.HEARTBEAT,details="Status"))
+                assertEquals("Status",log.latest()?.details)
+            } finally { db.close() }
+        } finally { app.deleteDatabase(name) }
+    }
+
 }

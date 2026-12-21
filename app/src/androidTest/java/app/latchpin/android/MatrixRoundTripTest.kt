@@ -34,7 +34,11 @@ class MatrixRoundTripTest {
             val route = Route(true,server="https://test.invalid",token="test",destination=room,receiver=bob,
                 device="PHONE",fingerprint=receiver.identityKeys().getValue("ed25519"))
             val kinds = listOf(Kind.MOTION,Kind.AUDIO,Kind.REAR_CAMERA,Kind.FRONT_CAMERA,Kind.ARMED,
-                Kind.POWER_DISCONNECTED,Kind.POWER_CONNECTED,Kind.HEARTBEAT,Kind.STOP)
+                Kind.POWER_DISCONNECTED,Kind.POWER_CONNECTED,Kind.HEARTBEAT,Kind.STOP,
+                Kind.PULSE_FRONT,Kind.PULSE_REAR,Kind.PULSE_AUDIO,Kind.INTERNET_RESTORED)
+            fun outgoing(kind: Kind) = Entry("test",kind,0,delta=1f,details="Private sensor status")
+            fun media(kind: Kind) = kind in setOf(Kind.AUDIO,Kind.REAR_CAMERA,Kind.FRONT_CAMERA,
+                Kind.PULSE_FRONT,Kind.PULSE_REAR,Kind.PULSE_AUDIO)
             var sent = 0
             var loseFirstKeyRequest = true
             var exchanges = 0
@@ -56,6 +60,7 @@ class MatrixRoundTripTest {
                 assertFalse(String(data).contains("synthetic-private-media"))
                 assertFalse(String(data).contains("1970-01-01"))
                 assertFalse(String(data).contains("Private Hallway"))
+                assertFalse(String(data).contains("Private sensor status"))
                 when {
                     path.endsWith("whoami") -> JSONObject().put("user_id",alice).put("device_id",id)
                     path.endsWith("m.room.encryption") -> JSONObject().put("algorithm","m.megolm.v1.aes-sha2")
@@ -135,8 +140,10 @@ class MatrixRoundTripTest {
                         val content = JSONObject(plain.clearEvent).getJSONObject("content")
                         assertTrue(content.getString("body").contains("1970-01-01"))
                         assertTrue(path.endsWith("/tx$sent"))
-                        assertEquals((if (peerStarts) "Private Hallway · " else "") + Entry("test",kinds[sent],0,delta=1f).message(),content.getString("body"))
-                        if (sent in 1..3) {
+                        assertEquals((if (peerStarts) "Private Hallway · " else "") + outgoing(kinds[sent]).message(),content.getString("body"))
+                        if (media(kinds[sent])) {
+                            val sound = kinds[sent] in setOf(Kind.AUDIO,Kind.PULSE_AUDIO)
+                            assertEquals(if (sound) "m.audio" else "m.image",content.getString("msgtype"))
                             assertFalse(content.has("url"))
                             val file = content.getJSONObject("file")
                             val hash = java.security.MessageDigest.getInstance("SHA-256").digest(binary)
@@ -170,8 +177,8 @@ class MatrixRoundTripTest {
                 encryptedMatrix(context,::deviceKey,route,relay,Entry("test",Kind.MOTION),"tx0",null)
             }
             for ((index,kind) in kinds.withIndex()) {
-                val entry = Entry("test",kind,0,delta=1f)
-                val result = encryptedMatrix(context,::deviceKey,route,relay,entry,"tx$index",if(index in 1..3)sample else null,if (peerStarts) "Private Hallway" else "")
+                val entry = outgoing(kind)
+                val result = encryptedMatrix(context,::deviceKey,route,relay,entry,"tx$index",if(media(kind))sample else null,if (peerStarts) "Private Hallway" else "")
                 assertEquals("Accepted",result)
             }
             assertEquals(identity,encryptedMatrix(context,::deviceKey,route,relay,null,"",null))

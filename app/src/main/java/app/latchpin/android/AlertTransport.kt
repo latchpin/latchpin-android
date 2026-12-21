@@ -6,6 +6,11 @@ import javax.net.ssl.HttpsURLConnection
 
 fun Entry.message(): String {
     val detail = when (kind) {
+        Kind.INTERNET_LOST -> "Internet lost"
+        Kind.INTERNET_RESTORED -> "Internet restored"
+        Kind.PULSE_AUDIO -> "Heartbeat audio"
+        Kind.PULSE_FRONT -> "Heartbeat photo · Front camera"
+        Kind.PULSE_REAR -> "Heartbeat photo · Rear camera"
         Kind.HEARTBEAT -> "Monitoring is running"
         Kind.ARMED -> "Monitoring started"
         Kind.STOP -> "Monitoring stopped"
@@ -18,7 +23,7 @@ fun Entry.message(): String {
         Kind.AUDIO -> "Microphone"
         else -> "Camera"
     }
-    return "${Instant.ofEpochMilli(time)} · $detail"
+    return "${Instant.ofEpochMilli(time)} · $detail" + (details?.let { " · $it" } ?: "")
 }
 
 fun Route.problem(target: Target, discovering: Boolean = false): String? = when {
@@ -70,7 +75,7 @@ private fun request(
 
 fun publish(route: Route, job: Delivery, entry: Entry, media: ByteArray?, sensorName: String = "", open: (String) -> HttpsURLConnection): String {
     val text = entry.message().withSensorName(sensorName)
-    val audio = entry.kind == Kind.AUDIO
+    val audio = entry.kind.audio
     val type = if (audio) "audio/wav" else "image/jpeg"
     val name = if (audio) "latchpin.wav" else "latchpin.jpg"
     require(job.target == Target.NTFY)

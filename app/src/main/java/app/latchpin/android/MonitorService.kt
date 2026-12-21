@@ -43,6 +43,43 @@ class MonitorService : LifecycleService() {
     private val triggers = mutableMapOf<Kind, MediaTrigger>()
     private var calibration = ""
     private var beats = Heartbeats()
+    private var connection = InternetWatch()
+    internal var internet: () -> Boolean? = {
+        validatedInternet(getSystemService(android.net.ConnectivityManager::class.java)!!)
+    }
+    private val pendingPhotos = mutableMapOf<Kind, Map<Target,String>>()
+    private fun shares(kind: Kind) = app.alerts.routes.value.values.any { it.allows(kind) }
+
+    private fun statusDetails(): String {
+        val battery = getSystemService(BatteryManager::class.java)!!
+            .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        return buildString {
+            append("Active: ${inputs.label} · Internet ${connection.status}")
+            if (battery in 0..100) append(" · Battery $battery%")
+            append(" · Motion/sound margin +${policy.margin}%")
+            if (inputs.camera) append(" · Camera threshold ${triggers.getValue(inputs.lens.event).threshold.toInt()}%")
+        }
+    }
+
+    private fun checkInternet(id: String, now: Long) {
+        val event = connection.poll(now,System.currentTimeMillis(),id,internet) ?: return
+        app.record(event, if (event.kind == Kind.INTERNET_LOST) emptyMap() else destinations())
+    }
+
+    private fun heartbeat(id: String, due: Map<Target,String>) {
+        val routes = app.alerts.routes.value
+        val status = Entry(id,Kind.HEARTBEAT,details=statusDetails())
+        app.record(status,due)
+        val audio = due.filterKeys { routes.getValue(it).allows(Kind.PULSE_AUDIO) }
+        if (inputs.mic && audio.isNotEmpty()) {
+            app.record(status.copy(kind=Kind.PULSE_AUDIO),audio,
+                java.util.concurrent.CompletableFuture.completedFuture(sound!!.window!!.recent()))
+        }
+        val photos = due.filterKeys { routes.getValue(it).allows(Kind.PULSE_FRONT) }
+        if (photos.isNotEmpty()) {
+            for (feed in inputs.lens.feeds) pendingPhotos[feed.event] = photos
+        }
+    }
     private var armedTime = 0L
     private fun destinations() = app.alerts.routes.value.mapValues { it.value.revision }
 
@@ -54,6 +91,12 @@ class MonitorService : LifecycleService() {
             if (now in policy.armAt - 2000 until policy.armAt) trigger.add(value)
             return
         }
+        // Take the next valid frame after the scheduled heartbeat, independent of motion.
+        pendingPhotos.remove(kind)?.let { plan ->
+            val photo = if (kind == Kind.FRONT_CAMERA) Kind.PULSE_FRONT else Kind.PULSE_REAR
+            app.record(Entry(session!!,photo,details=statusDetails()),plan,
+                java.util.concurrent.CompletableFuture.completedFuture(snapshot(image!!)))
+        }
         val threshold = trigger.threshold
         if (value < threshold) return
         if (now < (nextEvent[kind] ?: 0L)) return
@@ -63,7 +106,7 @@ class MonitorService : LifecycleService() {
         when {
             image != null && app.alerts.wantsMedia(Source.CAMERA) ->
                 app.record(event, media = java.util.concurrent.CompletableFuture.completedFuture(snapshot(image)))
-            kind == Kind.AUDIO && window != null -> app.record(event, media = window.trigger())
+            kind == Kind.AUDIO && window != null && app.alerts.wantsMedia(Source.SOUND) -> app.record(event, media = window.trigger())
             else -> app.record(event)
         }
     }
@@ -114,7 +157,7 @@ class MonitorService : LifecycleService() {
                     monitor.start(this, cameraProvider())
                 }
                 if (inputs.mic) {
-                    val mic = SoundMonitor(if (app.alerts.wantsMedia(Source.SOUND)) AudioWindow() else null)
+                    val mic = SoundMonitor(if (app.alerts.wantsMedia(Source.SOUND) || shares(Kind.PULSE_AUDIO)) AudioWindow() else null)
                     sound = mic
                     mic.start()
                     readSound(mic)
@@ -190,14 +233,17 @@ class MonitorService : LifecycleService() {
                             append("\nPower · plug or unplug")
                         }
                         listenForPower(id)
+                        connection = InternetWatch()
+                        checkInternet(id,now)
                         armedTime = now
                         beats = Heartbeats()
                         app.alerts.activeSession = id
                         val routes = destinations()
-                        if (routes.isNotEmpty()) app.record(Entry(id, Kind.ARMED), routes)
+                        if (routes.isNotEmpty()) app.record(Entry(id, Kind.ARMED, details=statusDetails()), routes)
                     } else if (remaining <= 0) {
+                        checkInternet(id,now)
                         val due = beats.due(now - armedTime, app.alerts.routes.value)
-                        if (due.isNotEmpty()) app.record(Entry(id, Kind.HEARTBEAT), due)
+                        if (due.isNotEmpty()) heartbeat(id,due)
                     }
                     show(if (remaining > 0) "Arming in ${(remaining + 999) / 1000} s" else "Monitoring")
                     schedule(id)
@@ -214,8 +260,8 @@ class MonitorService : LifecycleService() {
         val stop = PendingIntent.getService(this, 0, Intent(this, MonitorService::class.java)
             .setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
         val monitoring = text == "Monitoring"
-        val sharing = (inputs.camera && app.alerts.wantsMedia(Source.CAMERA)) ||
-            (inputs.mic && app.alerts.wantsMedia(Source.SOUND))
+        val sharing = (inputs.camera && (app.alerts.wantsMedia(Source.CAMERA) || shares(Kind.PULSE_FRONT))) ||
+            (inputs.mic && (app.alerts.wantsMedia(Source.SOUND) || shares(Kind.PULSE_AUDIO)))
         val label = if (sharing) "${inputs.label} · attachments enabled" else inputs.label
         val title = if (monitoring) getString(R.string.lp_notif_title) else getString(R.string.lp_countdown_title, label)
         val notice = Notification.Builder(this, CHANNEL)
@@ -264,6 +310,7 @@ class MonitorService : LifecycleService() {
         sound?.close()
         sound = null
         app.live.clear()
+        pendingPhotos.clear()
         triggers.clear()
         calibration = ""
         nextEvent.clear()

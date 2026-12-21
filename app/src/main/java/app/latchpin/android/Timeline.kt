@@ -6,7 +6,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 
-enum class Kind { START, MOTION, STOP, INTERRUPTED, UNAVAILABLE, POWER_CONNECTED, POWER_DISCONNECTED, AUDIO, CAMERA, FRONT_CAMERA, REAR_CAMERA, ARMED, HEARTBEAT }
+enum class Kind { START, MOTION, STOP, INTERRUPTED, UNAVAILABLE, POWER_CONNECTED, POWER_DISCONNECTED, AUDIO, CAMERA, FRONT_CAMERA, REAR_CAMERA, ARMED, HEARTBEAT,
+    INTERNET_LOST, INTERNET_RESTORED, PULSE_AUDIO, PULSE_FRONT, PULSE_REAR }
 
 @Entity
 data class Entry(
@@ -16,10 +17,12 @@ data class Entry(
     val delta: Float? = null,
     val threshold: Float? = null,
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val batteryPercent: Int? = null
+    val batteryPercent: Int? = null,
+    val details: String? = null
 )
 
 fun interruption(last: Entry?): Entry? = when (last?.kind) {
+    Kind.INTERNET_LOST, Kind.INTERNET_RESTORED, Kind.PULSE_AUDIO, Kind.PULSE_FRONT, Kind.PULSE_REAR,
     Kind.START, Kind.ARMED, Kind.HEARTBEAT, Kind.MOTION, Kind.POWER_CONNECTED, Kind.POWER_DISCONNECTED, Kind.AUDIO, Kind.CAMERA, Kind.FRONT_CAMERA, Kind.REAR_CAMERA -> Entry(last.session, Kind.INTERRUPTED)
     else -> null
 }
@@ -56,8 +59,8 @@ abstract class Timeline {
     }
 }
 
-@Database(entities = [Entry::class, Delivery::class], version = 3,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)])
+@Database(entities = [Entry::class, Delivery::class], version = 4,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)])
 abstract class EventDatabase : RoomDatabase() {
     abstract fun timeline(): Timeline
 }

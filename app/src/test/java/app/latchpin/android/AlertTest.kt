@@ -149,4 +149,56 @@ class AlertTest {
         assertEquals(2,manager.activeNotifications.size)
         assertTrue(manager.activeNotifications.any { it.notification.actions?.firstOrNull()?.title == "Play clip" })
     }
+
+    @Test fun networkTransitionsAndPermissionLoss() {
+        val watch = InternetWatch()
+        fun read(time:Long,online:Boolean?) = watch.poll(time,1234, "s") { online }
+        assertNull(read(0,false))
+        assertNull(read(5000,true))
+        assertNull(read(6000,false))
+        assertNull(read(10000,null))
+        assertEquals(Kind.INTERNET_LOST, read(15000,false)!!.kind)
+        assertNull(read(20000,false))
+        val recovery = read(25000,true)!!
+        assertTrue(recovery.message().contains("lost at 1970-01-01T00:00:01.234Z"))
+        assertNull(read(30000,true))
+        assertEquals(Kind.INTERNET_LOST, read(35000,false)!!.kind)
+        assertNotNull(interruption(recovery))
+        val cm = org.mockito.Mockito.mock(android.net.ConnectivityManager::class.java)
+        val caps = org.mockito.Mockito.mock(android.net.NetworkCapabilities::class.java)
+        org.mockito.Mockito.`when`(caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)).thenReturn(true)
+        org.mockito.Mockito.`when`(cm.getNetworkCapabilities(null)).thenReturn(caps).thenThrow(SecurityException())
+        assertEquals(true,validatedInternet(cm))
+        val offline = org.mockito.Mockito.mock(android.net.ConnectivityManager::class.java)
+        org.mockito.Mockito.`when`(offline.getNetworkCapabilities(null))
+            .thenReturn(org.mockito.Mockito.mock(android.net.NetworkCapabilities::class.java)).thenReturn(null)
+        assertEquals(false,validatedInternet(offline))
+        assertEquals(false,validatedInternet(offline))
+        assertNull(validatedInternet(cm))
+    }
+
+    @Test fun perDestinationStatusAndMediaOptIn() {
+        val base = Route(true,media=true)
+        val start = Entry("s",Kind.ARMED,details="Accelerometer and power")
+        assertTrue(base.describe(start).message().contains("Heartbeat off"))
+        val opted = base.copy(heartbeat=true,minutes=17,beatPhotos=true,beatAudio=true)
+        assertTrue(opted.describe(start).message().contains("Heartbeat every 17 min"))
+        assertEquals(opted,decodeRoute(Target.LOCAL,opted.encode(Target.LOCAL,::deviceKey),::deviceKey))
+        for (kind in listOf(Kind.PULSE_AUDIO,Kind.PULSE_FRONT,Kind.PULSE_REAR)) {
+            assertFalse(base.allows(kind))
+            assertTrue(opted.allows(kind))
+            assertFalse(opted.copy(heartbeat=false).allows(kind))
+            assertFalse(opted.copy(sources=setOf(Source.MOTION)).allows(kind))
+        }
+        val window = AudioWindow()
+        assertNull(window.recent())
+        window.add(ShortArray(480000){1},480000)
+        window.add(shortArrayOf(2),1)
+        val wav = window.recent()!!
+        assertEquals(1,wav[44].toInt())
+        assertEquals(2,wav[wav.size-2].toInt())
+        window.clear()
+        assertNull(window.recent())
+    }
+
 }

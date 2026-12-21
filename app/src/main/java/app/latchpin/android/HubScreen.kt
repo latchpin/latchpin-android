@@ -45,7 +45,7 @@ fun HubScreen(hub: AlertHub, close: () -> Unit) {
             Text("Notification hub", style = MaterialTheme.typography.headlineMedium)
             Field("Sensor name", sensorName) { sensorName = it }
             Detail("Optional. Shown on this phone and sent with every alert. Use a nickname like Hallway.")
-            Detail("Each enabled destination gets monitoring start and stop messages, plus the events you choose. The ongoing monitoring notification stays separate.")
+            Detail("Each enabled destination gets start, stop and internet recovery messages, plus the events you choose. The ongoing monitoring notification stays separate.")
             Detail("Matrix requires end-to-end encryption. ntfy servers can read alerts and attachments. Recipients can retain copies.")
             for (target in Target.entries) {
                 val route = draft[target] ?: Route()
@@ -115,8 +115,13 @@ fun HubScreen(hub: AlertHub, close: () -> Unit) {
                         Toggle("Include photos and audio", route.media) { update(route.copy(media = it)) }
                         if (route.media) Detail("With consent only. Selected camera events include a still. Sound events use a 15 s rolling buffer and 15 s after the trigger. Incomplete clips fall back to text. The last 10 attachments stay in memory until replaced or the process ends.")
                         Toggle("Heartbeat", route.heartbeat) { update(route.copy(heartbeat = it)) }
-                        if (route.heartbeat) Field("Minutes (1–1440)", route.minutes.toString()) {
-                            update(route.copy(minutes = it.toIntOrNull() ?: 0))
+                        if (route.heartbeat) {
+                            Field("Minutes (1–1440)", route.minutes.toString()) {
+                                update(route.copy(minutes = it.toIntOrNull() ?: 0))
+                            }
+                            Toggle("Heartbeat photos", route.beatPhotos) { update(route.copy(beatPhotos = it)) }
+                            Toggle("Heartbeat audio", route.beatAudio) { update(route.copy(beatAudio = it)) }
+                            Detail("With consent only. Sends a fresh photo from each active camera and/or the previous 30 seconds of microphone audio, even without a trigger. Requires the matching Camera or Sound filter and active input.")
                         }
                     }
                 }

@@ -46,8 +46,30 @@ data class Route(
     val device: String = "",
     val fingerprint: String = "",
     val oauth: String = "",
-    val sender: String = ""
+    val sender: String = "",
+    val beatPhotos: Boolean = false,
+    val beatAudio: Boolean = false
 )
+
+val Kind.audio get() = this == Kind.AUDIO || this == Kind.PULSE_AUDIO
+
+val Kind.pulseSource: Source? get() = when (this) {
+    Kind.PULSE_FRONT, Kind.PULSE_REAR -> Source.CAMERA
+    Kind.PULSE_AUDIO -> Source.SOUND
+    else -> null
+}
+
+fun Route.allows(kind: Kind): Boolean {
+    val source = kind.pulseSource ?: return media && kind.source() in setOf(Source.CAMERA, Source.SOUND)
+    return heartbeat && source in sources && (if (source == Source.CAMERA) beatPhotos else beatAudio)
+}
+
+// Add only the receiving destination's schedule. Never include other routes or credentials.
+fun Route.describe(entry: Entry): Entry {
+    if (entry.details == null || entry.kind !in setOf(Kind.ARMED,Kind.HEARTBEAT)) return entry
+    val frequency = if (heartbeat) "every $minutes min" else "off"
+    return entry.copy(details="${entry.details} · Heartbeat $frequency")
+}
 
 @Entity
 data class Delivery(
@@ -75,8 +97,9 @@ fun postLocal(context: Context, entry: Entry, media: ByteArray?, sensorName: Str
         .setVisibility(Notification.VISIBILITY_PRIVATE)
         .setContentIntent(open)
         .setAutoCancel(true)
+    if (entry.details != null) notice.setStyle(Notification.BigTextStyle().bigText(entry.message()))
     if (media != null) {
-        if (entry.kind == Kind.AUDIO) {
+        if (entry.kind.audio) {
             val play = PendingIntent.getActivity(context, entry.id.toInt(),
                 Intent(context, ClipActivity::class.java).putExtra("entry", entry.id),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -210,17 +233,18 @@ class AlertHub(
         if (current.state !in listOf("Queued", "Retry", "Failed")) return
         val event = log.event(job.entryId)
         val route = routes.value[job.target]
-        val pulse = event.kind == Kind.HEARTBEAT
+        val pulse = event.kind == Kind.HEARTBEAT || event.kind.pulseSource != null
         var state = when {
             route == null || route.revision != job.revision -> "Cancelled"
             pulse && activeSession != event.session -> "Expired"
             else -> {
-                val wants = route.media && event.kind.source() in setOf(Source.CAMERA, Source.SOUND)
+                val wants = route.allows(event.kind)
+                val described = route.describe(event)
                 val bytes = if (wants) attachment(event.id) else null
                 try {
-                    val result = if (job.target == Target.LOCAL) postLocal(app, event, bytes, sensorName)
-                        else if (job.target == Target.MATRIX) matrix(route,event,job.ticket,bytes)
-                        else publish(route, job, event, bytes, sensorName, open)
+                    val result = if (job.target == Target.LOCAL) postLocal(app, described, bytes, sensorName)
+                        else if (job.target == Target.MATRIX) matrix(route,described,job.ticket,bytes)
+                        else publish(route, job, described, bytes, sensorName, open)
                     if (wants && bytes == null && result in listOf("Posted", "Accepted")) "$result · media unavailable" else result
                 } catch (_: Exception) {
                     "Retry"

@@ -28,6 +28,7 @@ fun deviceKey(): SecretKey {
 fun Route.encode(target: Target, key: () -> SecretKey): String {
     val json = JSONObject().put("rev", revision).put("server", server).put("destination", destination)
         .put("token", token).put("media", media).put("heartbeat", heartbeat).put("minutes", minutes)
+        .put("beatPhotos",beatPhotos).put("beatAudio",beatAudio)
         .put("oauth",oauth).put("sender",sender)
         .put("receiver", receiver).put("device", device).put("fingerprint", fingerprint)
         .put("sources", sources.joinToString(",") { it.name }).toString()
@@ -50,7 +51,7 @@ fun decodeRoute(target: Target, text: String, key: () -> SecretKey): Route {
         json.getString("server"), json.getString("destination"), json.getString("token"),
         json.getString("rev"), json.getBoolean("media"), json.getBoolean("heartbeat"), json.getInt("minutes"),
         json.optString("receiver"), json.optString("device"), json.optString("fingerprint"),
-        json.optString("oauth"),json.optString("sender"))
+        json.optString("oauth"),json.optString("sender"),json.optBoolean("beatPhotos"),json.optBoolean("beatAudio"))
 }
 
 fun unseal(domain: String, text: String, key: () -> SecretKey): String {

@@ -139,6 +139,10 @@ class RemoteTest {
         verify(connection).setRequestProperty("Content-Type", "image/jpeg")
         assertEquals("Accepted",publish(ntfy,job,event.copy(kind=Kind.AUDIO),bytes){connection})
         verify(connection).setRequestProperty("X-Filename","latchpin.wav")
+        val beat = event.copy(kind=Kind.PULSE_AUDIO,details="Active: Microphone · Battery 85%")
+        assertEquals("Accepted",publish(ntfy,job,beat,bytes,"Desk"){connection})
+        verify(connection).setRequestProperty("X-Message","Desk - 1970-01-01T00:00:00Z - Heartbeat audio - Active: Microphone - Battery 85%")
+        verify(connection,times(2)).setRequestProperty("Content-Type","audio/wav")
     }
 
     @Test fun temporaryRemoteErrorRetriesAndHeartbeatExpires() {
