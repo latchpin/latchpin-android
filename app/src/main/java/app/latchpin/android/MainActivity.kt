@@ -243,7 +243,8 @@ class MainActivity : ComponentActivity() {
         val inputs = if (active) status.inputs else selected
         val missing = inputs.missing(this)
         Panel {
-            SensorLine(R.drawable.ic_lp_device_motion, "Device motion", "Accelerometer", if (active) "On" else "Required")
+            SensorLine(R.drawable.ic_lp_device_motion, "Device motion", "Accelerometer",
+                if (Kind.MOTION in status.unavailable) "Unavailable" else if (active) "On" else "Required")
             HorizontalDivider()
             SensorLine(R.drawable.ic_lp_power, "Power", "Log plug and unplug", if (active) "On" else "Required")
             HorizontalDivider()
@@ -255,7 +256,7 @@ class MainActivity : ComponentActivity() {
             HorizontalDivider()
             SensorLine(R.drawable.ic_lp_sound_level, "Sound level",
                 if (Manifest.permission.RECORD_AUDIO in missing) "Microphone permission required" else "Optional",
-                if (inputs.mic) "Mic on" else "Mic off", active) { selected = selected.copy(mic = !selected.mic) }
+                if (Kind.AUDIO in status.unavailable) "Mic unavailable" else if (inputs.mic) "Mic on" else "Mic off", active) { selected = selected.copy(mic = !selected.mic) }
             HorizontalDivider()
             if (active) {
                 Text(status.calibration.ifEmpty { "Learning baseline · Keep the phone still" }, style = compact)
@@ -412,6 +413,8 @@ private fun EventRow(row: Entry, format: DateFormat) {
         }
         if (triggered) Text("Threshold reached", style = MaterialTheme.typography.labelMedium, color = accent)
         Text(when (row.kind) {
+            Kind.UNKNOWN -> "Event from a newer version"
+            Kind.SIGNAL -> "Monitoring continues · ${row.details}"
             Kind.INTERNET_LOST -> "Internet lost"
             Kind.INTERNET_RESTORED -> "Internet restored"
             Kind.PULSE_FRONT -> "Heartbeat · Front camera"

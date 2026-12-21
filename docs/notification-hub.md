@@ -1,4 +1,4 @@
-# Notification hub · 0.9.2-dev
+# Notification hub · 0.9.3-dev
 
 Open **Settings → Notification hub** while Latchpin is off. It is the first menu item. **Notification settings** inside the hub opens Android’s controls. Turn on any combination of Android alerts, ntfy and Matrix. Each destination has independent switches for device motion, camera, sound and power. Choose at least one event type. All destinations, attachments and heartbeats start disabled. Save changes before starting. Back discards edits. The controls do not start a session or grant sensor access.
 
@@ -64,6 +64,14 @@ Start and heartbeat messages report the active inputs, internet status, battery 
 While off, select a destination and enable **Heartbeat**. Choose **Heartbeat photos** and/or **Heartbeat audio** independently. Both default to off, including after upgrading. The corresponding Camera or Sound event filter and session input must be enabled. These switches never open sensors. Event attachments and heartbeat attachments have separate consent.
 
 Each check-in starts with a status message. Audio uses the preceding 30 seconds from the rolling buffer. Each selected camera contributes the next valid frame, even if nothing moved. Each attachment has its own delivery receipt and can arrive separately. Missing audio history or an image conversion failure leaves a text message. A missing camera frame may leave the check-in without a photo. Stop discards pending captures. Unsent heartbeat jobs expire outside their session. Messages in flight and completed attachments have the same limitations as event media. Matrix encrypts text and files. An ntfy server can read both.
+
+## Signal alerts
+
+After arming, a failed input can generate a text-only **Monitoring continues** alert identifying the input as unavailable, restored or unstable. These SIGNAL events go to every enabled destination regardless of event filters. They never include attachments. Heartbeats and the ongoing notification show which inputs are available. A dark camera image still counts as a frame.
+
+A single bad frame or brief gap should not trigger an alert. Recovery requires ten seconds of fresh readings. Three separate interruptions within 15 minutes, including short gaps that crossed the timeout, produce one unstable warning. Latchpin suppresses further changes for that input until ten minutes of stable readings. Detection on a recovered input can resume during that quiet period.
+
+A failed signal alert can retry on the normal schedule while current. A newer signal for that input or the end of monitoring expires its unsent predecessors. Relaunching expires leftover signal jobs. Requests already in flight may still arrive out of order. Check the timestamp and the latest heartbeat. This expiry does not remove the local event or cancel unrelated alerts.
 
 ## Event behavior
 

@@ -18,4 +18,4 @@ SQLCipher encrypts the local event history and delivery queue. Retention default
 
 **Copies.** Stopping monitoring ends capture. Completed attachments may remain in memory or notifications. Copies already delivered to a server or recipient cannot be recalled by Latchpin.
 
-Before publication, add the effective date, maintainer contact and final release details. Verify the no-callback commitment against the release build and dependencies.
+See the [public privacy policy](../PRIVACY.md) and [security contact](../SECURITY.md). Verify the no-callback commitment against the production build and dependencies before 1.0.

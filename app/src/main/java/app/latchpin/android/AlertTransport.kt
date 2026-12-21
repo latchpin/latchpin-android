@@ -6,6 +6,8 @@ import javax.net.ssl.HttpsURLConnection
 
 fun Entry.message(): String {
     val detail = when (kind) {
+        Kind.UNKNOWN -> "Event from a newer version"
+        Kind.SIGNAL -> "Monitoring continues"
         Kind.INTERNET_LOST -> "Internet lost"
         Kind.INTERNET_RESTORED -> "Internet restored"
         Kind.PULSE_AUDIO -> "Heartbeat audio"

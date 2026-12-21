@@ -55,7 +55,7 @@ class MotionPolicyTest {
         assertNull(interruption(null))
         for (kind in Kind.entries) {
             val result = interruption(Entry("session", kind))
-            if (kind in setOf(Kind.INTERNET_LOST, Kind.INTERNET_RESTORED, Kind.PULSE_AUDIO,
+            if (kind in setOf(Kind.UNKNOWN, Kind.SIGNAL, Kind.INTERNET_LOST, Kind.INTERNET_RESTORED, Kind.PULSE_AUDIO,
                 Kind.PULSE_FRONT, Kind.PULSE_REAR, Kind.START, Kind.ARMED, Kind.HEARTBEAT, Kind.MOTION, Kind.POWER_CONNECTED, Kind.POWER_DISCONNECTED, Kind.CAMERA, Kind.FRONT_CAMERA, Kind.REAR_CAMERA, Kind.AUDIO)) {
                 assertEquals("session", result?.session)
                 assertEquals(Kind.INTERRUPTED, result?.kind)

@@ -10,7 +10,10 @@ import kotlin.math.log10
 class SoundMonitor(val window: AudioWindow? = null) {
     private val pcm = ShortArray(3200)
     private var recorder: AudioRecord? = null
-    private var lastSignal = -1L
+    var lastSignal = -1L
+        private set
+    var dead = false
+        private set
 
     @SuppressLint("MissingPermission") // Checked in the service before foreground promotion.
     fun start() {
@@ -28,6 +31,7 @@ class SoundMonitor(val window: AudioWindow? = null) {
 
     fun read(now: Long): Float? {
         val count = recorder!!.read(pcm, 0, pcm.size, AudioRecord.READ_NON_BLOCKING)
+        dead = count == AudioRecord.ERROR_DEAD_OBJECT
         check(count >= 0)
         var energy = 0.0
         for (i in 0 until count) energy += pcm[i].toDouble() * pcm[i]

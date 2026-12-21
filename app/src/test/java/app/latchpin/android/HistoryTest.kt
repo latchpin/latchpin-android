@@ -302,6 +302,10 @@ class HistoryTest {
     }
 
     @Test fun wallClockJumpCannotDestroyCompletedHistory() = runBlocking<Unit>(Dispatchers.IO) {
+        // Startup also writes the clock reference. Finish that pass before simulating a jump.
+        val ready = java.util.concurrent.CountDownLatch(1)
+        app.write { ready.countDown() }
+        assertTrue(ready.await(5,java.util.concurrent.TimeUnit.SECONDS))
         val saved=System.currentTimeMillis()
         app.timeline.append(Entry("retain",Kind.STOP,saved-4*86400000L))
         app.retention.edit().putInt("days",1).putLong("lastWall",saved-3650L*86400000)

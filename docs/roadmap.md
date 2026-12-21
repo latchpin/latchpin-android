@@ -44,7 +44,15 @@ See [release notes](release-0.9.2-dev.md) and [follow-up review brief](claude-re
 - [ ] Confirm physical darkness transitions and actual privacy-switch behavior, delayed posting after a real notification swipe, lock-screen Stop, screen-off delivery and dual-device alerts.
 - [ ] Review interruption during scratch-file recovery, clock changes across reboot, older untracked history files and the final native dependency chain.
 
+## 0.9.3-dev — Sensor resilience and feature freeze
+
+- [x] Isolate failed inputs, delay loss and recovery alerts, expire superseded signal deliveries, guard version upgrades and limit automatic retries to the armed session.
+- [ ] Verify delayed checks with screen off, CameraX and audio recovery, privacy toggles, and alert delivery on the reference Pixel. Perform short checks with motion alone and with both cameras. Extended testing is handled independently by the maintainer and does not block RC preparation. Confirm that losing one input leaves healthy inputs and authenticated Stop available.
+- Feature scope is frozen for the 1.0 release candidate. Limit changes to defects, verification, documentation and distribution preparation. Keep the trusted-device list after 1.0.
+
 ## Release candidate — F-Droid
+
+- [ ] Confirm the model names, responsibilities and human acceptance testing described in [AI usage](../AI_USAGE.md) before publishing 1.0.
 
 - [ ] Complete the [dependency and artwork review](dependencies.md). Original code uses GPL-3.0-only. Review native transitive notices and confirm branding rights.
 - [ ] Verify a clean source build with the Matrix Rust Android dependency and the chosen encrypted database library. Check build tools and repository compatibility early. Prepare public tagged source, app descriptions, screenshots using synthetic data, icon, changelog and F-Droid build metadata.
@@ -55,4 +63,6 @@ See [F-Droid inclusion policy](https://f-droid.org/docs/Inclusion_Policy/) and [
 
 ## After 1.0
 
-Longer battery and thermal measurements, more phones, network handovers, repeated interruption and permission changes, multi-device delivery and additional real-world media testing can continue after launch. Keep unverified hardware cases marked pending. A separate receiver and independent missed-heartbeat detection remain future options. Play Store distribution is outside this release.
+- [ ] Add a **Trusted devices** list under **Notification hub → Matrix**. Let users verify and remove individual devices and send each encrypted notification and its attachments to all selected verified devices at once. Recheck trust on sends and retries. Never fall back to plaintext.
+
+Longer battery and thermal measurements, more phones, network handovers, repeated interruption and permission changes and additional real-world media testing can continue after launch. Keep unverified hardware cases marked pending. A separate receiver and independent missed-heartbeat detection remain future options. Play Store distribution is outside this release.

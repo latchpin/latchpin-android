@@ -50,11 +50,88 @@ class MonitorService : LifecycleService() {
     private val pendingPhotos = mutableMapOf<Kind, Map<Target,String>>()
     private fun shares(kind: Kind) = app.alerts.routes.value.values.any { it.allows(kind) }
 
+    // Only armed sessions can degrade. Preserve the original input selection.
+    private val unavailable = mutableMapOf<Kind, String>()
+    private val activeInputs get() = if (unavailable.isEmpty()) inputs.label else buildList {
+        for (side in inputs.lens.feeds) if (side.event !in unavailable) add(side.label)
+        if (inputs.mic && Kind.AUDIO !in unavailable) add("Microphone")
+        if (Kind.MOTION !in unavailable) add("Accelerometer")
+        add("Power")
+    }.joinToString(" · ")
+
+    private val watches = mutableMapOf<Kind, SignalWatch>()
+    private var lastTick = 0L
+    private var grace = false
+    private var cameras = ReopenBudget()
+    private var recorder = ReopenBudget()
+    private var deadRecorder = false
+
+    private fun signal(kind: Kind, name: String, now: Long, last: Long, hard: Boolean = false) {
+        val watch = watches.getOrPut(kind) { SignalWatch() }
+        val before = watch.lost
+        val state = watch.check(now, last, hard)
+        if (before != watch.lost) {
+            if (watch.lost) {
+                pendingPhotos.remove(kind)
+                unavailable[kind] = "$name unavailable"
+                if (kind == Kind.AUDIO) sound?.window?.clear()
+                for (side in inputs.lens.feeds) if (side.event == kind) {
+                    app.live.frames.remove(side)
+                    app.live.dark.remove(side)
+                    camera!!.resetComparison(side)
+                }
+            } else unavailable.remove(kind)
+            show("Monitoring", refresh = true)
+        }
+        if (state != null) app.record(Entry(session!!, Kind.SIGNAL, details = "$name $state"), destinations())
+    }
+
+    private fun checkSignals(now: Long, missing: Set<Lens>) {
+        val late = now - lastTick > 2500
+        lastTick = now
+        val skip = late || grace
+        grace = late
+        if (skip) {
+            // Give queued callbacks a chance to run after suspend or a blocked main looper.
+            watches.values.forEach { it.pause() }
+            return
+        }
+        camera?.let { monitor ->
+            for (side in inputs.lens.feeds) signal(side.event, side.label, now, monitor.last(side))
+            // Never tear down a healthy lens to recover the other half of a pair.
+            if (cameras.due(now, missing.size == inputs.lens.feeds.size && monitor.canRebind)) {
+                monitor.rebind(this)
+            }
+        }
+        sound?.let { signal(Kind.AUDIO, "Microphone", now, it.lastSignal) }
+        if (recorder.due(now, deadRecorder)) {
+            try {
+                openSound()
+                deadRecorder = false
+            } catch (error: RuntimeException) {
+                sound!!.close()
+                sound = null
+                android.util.Log.w("LatchpinAudio", "Reopen failed: ${error.javaClass.simpleName}")
+            }
+        }
+        signal(Kind.MOTION, "Accelerometer", now, lastValid)
+    }
+
+    internal var startRecorder: (SoundMonitor) -> Unit = { it.start() }
+
+    private fun openSound() {
+        val mic = SoundMonitor(if (app.alerts.wantsMedia(Source.SOUND) || shares(Kind.PULSE_AUDIO)) AudioWindow() else null)
+        sound = mic
+        startRecorder(mic)
+        readSound(mic)
+    }
+
     private fun statusDetails(): String {
         val battery = getSystemService(BatteryManager::class.java)!!
             .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
         return buildString {
-            append("Active: ${inputs.label} · Internet ${connection.status}")
+            for (problem in unavailable.values) append("$problem · ")
+            append("Active: $activeInputs · Internet ${connection.status}")
             if (battery in 0..100) append(" · Battery $battery%")
             for (side in inputs.lens.feeds) {
                 if (app.live.dark[side] == true) append(" · ${side.label} · Dark")
@@ -74,13 +151,13 @@ class MonitorService : LifecycleService() {
         val status = Entry(id,Kind.HEARTBEAT,details=statusDetails())
         app.record(status,due)
         val audio = due.filterKeys { routes.getValue(it).allows(Kind.PULSE_AUDIO) }
-        if (inputs.mic && audio.isNotEmpty()) {
+        if (inputs.mic && Kind.AUDIO !in unavailable && audio.isNotEmpty()) {
             app.record(status.copy(kind=Kind.PULSE_AUDIO),audio,
                 java.util.concurrent.CompletableFuture.completedFuture(sound!!.window!!.recent()))
         }
         val photos = due.filterKeys { routes.getValue(it).allows(Kind.PULSE_FRONT) }
         if (photos.isNotEmpty()) {
-            for (feed in inputs.lens.feeds) pendingPhotos[feed.event] = photos
+            for (feed in inputs.lens.feeds) if (feed.event !in unavailable) pendingPhotos[feed.event] = photos
         }
     }
     private var armedTime = 0L
@@ -95,6 +172,8 @@ class MonitorService : LifecycleService() {
             if (now in policy.armAt - 2000 until policy.armAt) trigger.add(value)
             return
         }
+        // Comparisons continue warming up during the stable recovery window.
+        if (kind in unavailable) return
         // Take the next valid frame after the scheduled heartbeat, independent of motion.
         pendingPhotos.remove(kind)?.let { plan ->
             val photo = if (kind == Kind.FRONT_CAMERA) Kind.PULSE_FRONT else Kind.PULSE_REAR
@@ -124,7 +203,14 @@ class MonitorService : LifecycleService() {
                 level?.let { measurement(Kind.AUDIO, it) }
                 readSound(monitor)
             } catch (_: RuntimeException) {
-                finish("Microphone unavailable")
+                if (powerReceiver == null) finish("Microphone unavailable")
+                else {
+                    deadRecorder = monitor.dead
+                    android.util.Log.w("LatchpinAudio", "Read failed, dead recorder=$deadRecorder")
+                    monitor.close()
+                    sound = null
+                    signal(Kind.AUDIO, "Microphone", SystemClock.elapsedRealtime(), -1, hard = true)
+                }
             }
         }, 100)
     }
@@ -161,16 +247,17 @@ class MonitorService : LifecycleService() {
                 if (inputs.camera) {
                     val monitor = CameraSession(inputs.lens, app.live,
                         changed = ::measurement,
-                        unavailable = ::finish)
+                        unavailable = { side, reason, failures ->
+                            if (powerReceiver == null) finish(reason)
+                            else if (failures == 0 || failures == 3) {
+                                for (feed in side.feeds) signal(feed.event, feed.label,
+                                    SystemClock.elapsedRealtime(), -1, hard = true)
+                            }
+                        })
                     camera = monitor
                     monitor.start(this, cameraProvider())
                 }
-                if (inputs.mic) {
-                    val mic = SoundMonitor(if (app.alerts.wantsMedia(Source.SOUND) || shares(Kind.PULSE_AUDIO)) AudioWindow() else null)
-                    sound = mic
-                    mic.start()
-                    readSound(mic)
-                }
+                if (inputs.mic) openSound()
                 if (sensor.start()) schedule(id) else finish("Accelerometer unavailable")
             } catch (_: RuntimeException) {
                 finish("Unable to start monitoring. Check sensor and notification access.")
@@ -187,6 +274,7 @@ class MonitorService : LifecycleService() {
         // Do not accept late calibration samples or hits before all inputs pass validation.
         if ((reading.ms >= policy.armAt) != (powerReceiver != null)) return
         if (reading.magnitude.isFinite() && reading.magnitude > 0) lastValid = reading.ms
+        if (Kind.MOTION in unavailable) return
         val motion = policy.accept(reading) ?: return
         val time = System.currentTimeMillis() - (SystemClock.elapsedRealtime() - reading.ms)
         app.record(Entry(id, Kind.MOTION, time, motion.delta, motion.threshold))
@@ -218,19 +306,20 @@ class MonitorService : LifecycleService() {
         timer.postDelayed({
             val now = SystemClock.elapsedRealtime()
             val remaining = policy.armAt - now
-            val missing = camera?.missing(now)
+            val missing = camera?.missing(now).orEmpty()
+            val validating = remaining <= 0 && powerReceiver == null
             when {
                 !getSystemService(KeyguardManager::class.java)!!.isDeviceSecure ->
                     finish("Monitoring stopped · Android screen lock removed", "Android screen lock removed")
                 !canNotify() || !ensureVisible() ->
                     finish("Monitoring notification unavailable")
                 inputs.missing(this).isNotEmpty() -> finish("Sensor permission revoked")
-                remaining <= 0 && missing != null -> finish("No camera signal · ${missing.label}. Check camera access.")
-                remaining <= 0 && sound?.stale(now) == true -> finish("No microphone signal. Check microphone access.")
-                remaining <= 0 && (!policy.calibrated || now - lastValid > 5_000) ->
+                validating && missing.isNotEmpty() -> finish("No camera signal · ${missing.first().label}. Check camera access.")
+                validating && sound?.stale(now) == true -> finish("No microphone signal. Check microphone access.")
+                validating && (!policy.calibrated || now - lastValid > 5_000) ->
                     finish("No usable readings. Check Sensors access.")
                 else -> {
-                    if (remaining <= 0 && powerReceiver == null) {
+                    if (validating) {
                         for (trigger in triggers.values) {
                             trigger.error?.let {
                                 finish(it)
@@ -247,11 +336,13 @@ class MonitorService : LifecycleService() {
                         connection = InternetWatch()
                         checkInternet(id,now)
                         armedTime = now
+                        lastTick = now
                         beats = Heartbeats()
                         app.alerts.activeSession = id
                         val routes = destinations()
                         if (routes.isNotEmpty()) app.record(Entry(id, Kind.ARMED, details=statusDetails()), routes)
                     } else if (remaining <= 0) {
+                        checkSignals(now, missing)
                         checkInternet(id,now)
                         if (now >= nextPrune) {
                             app.prune()
@@ -277,7 +368,8 @@ class MonitorService : LifecycleService() {
         val monitoring = text == "Monitoring"
         val sharing = (inputs.camera && (app.alerts.wantsMedia(Source.CAMERA) || shares(Kind.PULSE_FRONT))) ||
             (inputs.mic && (app.alerts.wantsMedia(Source.SOUND) || shares(Kind.PULSE_AUDIO)))
-        val label = if (sharing) "${inputs.label} · attachments enabled" else inputs.label
+        val inputSummary = (unavailable.values + activeInputs).joinToString(" · ")
+        val label = if (sharing) "$inputSummary · attachments enabled" else inputSummary
         val title = if (monitoring) getString(R.string.lp_notif_title) else getString(R.string.lp_countdown_title, label)
         val notice = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_latchpin)
@@ -301,7 +393,8 @@ class MonitorService : LifecycleService() {
         shown = text
         app.status.value = if (monitoring) {
             val guide = (triggers[Kind.AUDIO] as SoundBaseline?)?.let { SoundGuide(it.audioBaseline, it.threshold) }
-            Status(text, true, inputs, calibration, guide, startedAt, policy.armAt - 5000)
+            val summary = (unavailable.values + calibration).joinToString("\n")
+            Status(text, true, inputs, summary, guide, startedAt, policy.armAt - 5000, unavailable.keys.toSet())
         } else Status(text, true, inputs)
     }
 
@@ -345,6 +438,12 @@ class MonitorService : LifecycleService() {
         sound?.close()
         sound = null
         app.live.clear()
+        unavailable.clear()
+        watches.clear()
+        grace = false
+        cameras = ReopenBudget()
+        recorder = ReopenBudget()
+        deadRecorder = false
         pendingPhotos.clear()
         triggers.clear()
         calibration = ""
@@ -360,7 +459,7 @@ class MonitorService : LifecycleService() {
 
     override fun onDestroy() {
         session?.let { id ->
-            app.write { append(Entry(id, Kind.INTERRUPTED)) }
+            app.write { enqueue(Entry(id, Kind.INTERRUPTED), emptyMap()) }
             if (!app.failed) app.status.value = Status("Monitoring ended unexpectedly")
         }
         cleanup()

@@ -202,4 +202,47 @@ class AlertTest {
         assertNull(window.recent())
     }
 
+
+    @Test fun staleSignalsExpireIndependentlyByInputAndSession() {
+        val hub = app.alerts
+        hub.save(mapOf(Target.LOCAL to Route(true)))
+        hub.activeSession = "s"
+        val plan = hub.plan(Kind.MOTION)
+        fun enqueue(detail:String) = log.enqueue(entry.copy(kind=Kind.SIGNAL,details=detail),plan).single()
+        val front = enqueue("Front camera unavailable")
+        val rear = enqueue("Rear camera unavailable")
+        log.update(front.copy(state="Failed"))
+        val restored = enqueue("Front camera restored")
+        assertEquals("Expired",log.delivery(front.ticket).state)
+        assertEquals(0,log.complete(front.ticket,"Retry"))
+        assertEquals("Queued",log.delivery(rear.ticket).state)
+        hub.deliver(log,front)
+        hub.activeSession = null
+        hub.deliver(log,rear)
+        assertEquals("Expired",log.delivery(rear.ticket).state)
+        log.enqueue(entry.copy(kind=Kind.STOP), emptyMap())
+        assertEquals("Expired",log.delivery(restored.ticket).state)
+        enqueue("Microphone unavailable")
+        log.recover()
+        assertTrue(log.pending().isEmpty())
+    }
+
+    @Test fun unknownHistorySurvivesReadRecoveryAndExpiry() {
+        db.openHelper.writableDatabase.execSQL("INSERT INTO Entry(session,kind,time) VALUES ('future','FUTURE_KIND',1)")
+        assertEquals("UNKNOWN",log.latest()!!.kind.name)
+        log.recover()
+        assertEquals(Kind.INTERRUPTED,log.latest()!!.kind)
+        log.expire(2)
+    }
+
+
+    @Test fun delayedRetryIsHarmlessAfterExpiredSignalWasPruned() {
+        val signal = entry.copy(kind=Kind.SIGNAL,time=1,details="Microphone unavailable")
+        val job = log.enqueue(signal,mapOf(Target.LOCAL to "test")).single()
+        log.enqueue(Entry("s",Kind.STOP,2),emptyMap())
+        log.expire(3)
+        assertNull(log.latest())
+        app.alerts.deliver(log,job,1)
+        assertTrue(log.pending().isEmpty())
+    }
 }

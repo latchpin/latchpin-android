@@ -8,9 +8,11 @@ Leave the phone on a desk, plug it in, and start monitoring. If someone picks it
 
 Latchpin works offline on **Android 13 or later** and is designed with GrapheneOS in mind. Camera, microphone, and alerts are all off by default.
 
-> **0.9.2-dev · Early preview**
+> **0.9.3-dev · Early preview**
 >
 > Latchpin is available to [build from source](#build-from-source). We're still testing how reliably it runs with the screen off and how much battery it uses overnight. Don't rely on it as your only alarm.
+
+[Privacy](PRIVACY.md) · [Security reporting](SECURITY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [AI usage](AI_USAGE.md)
 
 ## Try it in a minute
 
@@ -34,6 +36,12 @@ While monitoring is off, you can adjust sensitivity and choose extra inputs. Bef
 | Microphone | Sound above the background level. A live chart shows the last 30 seconds. |
 
 **Dark** means the camera is delivering a very dark image. It can still detect the lights turning on or off. An obstructed lens or system privacy control can look the same. Enabled camera photos can be black. See the [0.9.2 release notes](docs/release-0.9.2-dev.md).
+
+**If an input stops responding during monitoring**, Latchpin keeps the session running. It marks that input unavailable, logs the change, and sends a text alert to enabled destinations. Other inputs and heartbeats continue. Latchpin waits for ten seconds of fresh readings before trusting a recovered input. Repeated interruptions produce one **unstable** warning. See [signal alerts and retries](docs/notification-hub.md#signal-alerts).
+
+During an armed session Latchpin can retry a stalled camera setup or a dead microphone recorder up to three times. If one of two cameras is still working, Latchpin leaves the pair connected. If an input stays unavailable, check access and manually stop and restart when it is safe to do so.
+
+Short gaps and late checks after sleep get a grace period. Latchpin still requires the selected inputs to pass calibration before arming. Revoking a required permission, removing the screen lock, or losing the monitoring notification can still end the session.
 
 Getting too many alerts? Raise **Alert margin** for movement and sound, or raise **Camera threshold** for visual changes. The camera threshold starts at 15%. If the room gets noisier, stop and start again to measure a new baseline.
 

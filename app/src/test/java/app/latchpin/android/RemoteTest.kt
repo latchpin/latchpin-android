@@ -117,7 +117,11 @@ class RemoteTest {
             val planned = log.enqueue(row,mapOf(Target.NTFY to previous.getValue(Target.NTFY).revision)).single()
             hub.activeSession = row.session
             hub.deliver(log,planned)
-            assertEquals("Hallway · " + row.message(),body.toString())
+            if (kind == Kind.UNKNOWN) {
+                assertTrue(body.toString().isEmpty())
+                assertEquals("Expired", log.delivery(planned.ticket).state)
+                assertTrue(row.message().contains("newer version"))
+            } else assertEquals("Hallway · " + row.message(),body.toString())
         }
         db.close()
         for (kind in listOf(Kind.FRONT_CAMERA,Kind.REAR_CAMERA,Kind.AUDIO)) {
@@ -230,4 +234,21 @@ class RemoteTest {
         verify(connection,times(2)).disconnect()
     }
 
+
+    @Test fun inFlightFailureDoesNotResurrectSupersededLoss() {
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(app,EventDatabase::class.java).allowMainThreadQueries().build()
+        val log = db.timeline()
+        val signal = event.copy(kind = Kind.SIGNAL, details = "Front camera unavailable")
+        val hub = AlertHub(app,{secret}) {
+            log.enqueue(signal.copy(details="Front camera restored"),emptyMap())
+            throw java.io.IOException("offline")
+        }
+        hub.save(mapOf(Target.NTFY to ntfy))
+        hub.activeSession = event.session
+        val queued = log.enqueue(signal, hub.plan(event.kind)).single()
+        hub.deliver(log,queued)
+        assertEquals("Expired",log.delivery(queued.ticket).state)
+        assertTrue(log.pending().isEmpty())
+        db.close()
+    }
 }

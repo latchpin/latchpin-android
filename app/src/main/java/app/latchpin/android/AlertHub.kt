@@ -266,14 +266,13 @@ class AlertHub(
     }
 
     private fun deliverFromOutbox(log: Timeline, job: Delivery, attempt: Int) {
-        val current = log.delivery(job.ticket)
-        if (current.state !in listOf("Queued", "Retry", "Failed")) return
-        val event = log.event(job.entryId)
+        val event = log.pendingEvent(job.ticket) ?: return
         val route = routes.value[job.target]
         val pulse = event.kind == Kind.HEARTBEAT || event.kind.pulseSource != null
         var state = when {
             route == null || route.revision != job.revision -> "Cancelled"
-            pulse && activeSession != event.session -> "Expired"
+            event.kind == Kind.UNKNOWN -> "Expired"
+            (pulse || event.kind == Kind.SIGNAL) && activeSession != event.session -> "Expired"
             else -> {
                 val wants = route.allows(event.kind)
                 val described = route.describe(event)
@@ -289,7 +288,6 @@ class AlertHub(
             }
         }
         if (state == "Retry" && (attempt == 2 || pulse)) state = if (pulse) "Expired" else "Failed"
-        log.update(job.copy(state = state))
-        if (state == "Retry") dispatch(job, attempt + 1)
+        if (log.complete(job.ticket, state) != 0 && state == "Retry") dispatch(job, attempt + 1)
     }
 }

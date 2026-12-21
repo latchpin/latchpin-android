@@ -32,13 +32,17 @@ class LivePanel {
 
     fun preview(lens: Lens, image: ImageProxy, isDark: Boolean) {
         dark[lens] = isDark
-        if (visible) {
+        if (!visible) return
+        try {
             val scale = 320f / maxOf(image.width, image.height)
             val transform = Matrix().apply {
                 setScale(scale, scale)
                 postRotate(image.imageInfo.rotationDegrees.toFloat())
             }
             frames[lens] = Bitmap.createBitmap(image.toBitmap(), 0, 0, image.width, image.height, transform, true)
+        } catch (_: RuntimeException) {
+            // Thumbnail conversion is optional and must not change signal health.
+            frames.remove(lens)
         }
     }
 
@@ -72,7 +76,8 @@ fun Dashboard(live: LivePanel, status: Status) {
                 if (frame != null) Image(frame.asImageBitmap(), "$name live view", Modifier.matchParentSize())
                 Column(Modifier.fillMaxWidth().heightIn(min = 132.dp).padding(8.dp),
                     verticalArrangement = Arrangement.SpaceBetween) {
-                    val state = if (frame == null) "Waiting" else if (live.dark[lens] == true) "Dark" else "Live"
+                    val state = if (lens.event in status.unavailable) "Unavailable"
+                        else if (frame == null) "Waiting" else if (live.dark[lens] == true) "Dark" else "Live"
                     Text("$name · $state", Modifier.background(colorResource(R.color.lp_preview)).padding(2.dp),
                         color = Color.White, style = MaterialTheme.typography.titleSmall)
                     Text(stringResource(R.string.lp_preview),

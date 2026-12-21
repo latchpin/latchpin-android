@@ -125,4 +125,27 @@ class RecoveryDeviceTest {
         assertFalse(journal.exists())
         assertFalse(java.io.File(file.path+".recovery").exists())
     }
+
+    @Test fun encryptedSignalsAndFutureKindsSurviveReopen() = fixture {
+        fun withStore(block: (EventDatabase) -> Unit) {
+            val db = HistoryStore(context).open()
+            try { block(db) } finally { db.close() }
+        }
+        withStore { db ->
+            db.timeline().enqueue(Entry("test",Kind.SIGNAL,1,details="Front camera unavailable"),mapOf(Target.LOCAL to "x"))
+            db.openHelper.writableDatabase.execSQL("INSERT INTO Entry(session,kind,time) VALUES ('test','FUTURE_KIND',2)")
+        }
+        withStore { db ->
+            val log = db.timeline()
+            assertEquals("UNKNOWN",log.latest()!!.kind.name)
+            assertEquals(Kind.SIGNAL,log.pending().single().kind)
+            val recent = kotlinx.coroutines.runBlocking { log.recent().first() }
+            assertEquals(listOf("UNKNOWN","SIGNAL"),recent.map { it.kind.name })
+            log.recover()
+            assertEquals(Kind.INTERRUPTED,log.latest()!!.kind)
+            assertTrue(log.pending().isEmpty())
+            log.expire(3)
+        }
+    }
+
 }

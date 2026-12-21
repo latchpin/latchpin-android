@@ -294,6 +294,16 @@ class MainActivityTest {
         assertEquals("BOTH", intent.getStringExtra("lens"))
         assertFalse(intent.getBooleanExtra("mic", true))
     }
+    @Test fun dashboardDistinguishesUnavailableInputsFromWaitingAndOff() {
+        app.status.value = Status("Monitoring", true, Inputs(Lens.BOTH, true),
+            unavailable = setOf(Kind.FRONT_CAMERA, Kind.MOTION, Kind.AUDIO))
+        ui.onNodeWithText("Front · Unavailable").assertExists()
+        ui.onNodeWithText("Rear · Waiting").assertExists()
+        ui.onNodeWithText("Mic unavailable").assertExists()
+        ui.onNodeWithText("Unavailable").assertExists()
+        ui.onNodeWithText("Stop monitoring").assertIsEnabled()
+    }
+
     @Test fun dashboardShowsOnlyActiveFeedsAndTimeBasedPeaks() {
         app.status.value = Status("Monitoring", true, Inputs(Lens.valueOf("BOTH"), true), soundGuide = SoundGuide(-45f, -40f), startedAt = 1000L)
         ui.onNodeWithText("Front · Waiting").assertExists()

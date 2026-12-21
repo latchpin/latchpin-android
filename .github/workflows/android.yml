@@ -1,12 +1,20 @@
 name: Android
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
   debug:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check version and test harness
+        run: |
+          python3 .github/check_version.py
+          python3 -B .github/test_device_suite.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -15,14 +23,49 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-37.0 build-tools;36.0.0'
           log-accepted-android-sdk-licenses: 'false'
-      - run: ./gradlew verifyCoverage lintDebug assembleDebug assembleDebugAndroidTest assembleRelease
-      - run: python3 .github/check_unsigned_apk.py app/build/outputs/apk/release/app-release-unsigned.apk
+      - name: JVM tests, coverage, lint and builds
+        run: ./gradlew verifyCoverage lintDebug assembleDebug assembleDebugAndroidTest assembleRelease --continue
+      - name: Verify unsigned release
+        run: python3 .github/check_unsigned_apk.py app/build/outputs/apk/release/app-release-unsigned.apk
+      - name: Run full API 37 instrumentation suite
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          image='system-images;android-37.0;google_apis;x86_64'
+          sdkmanager 'emulator' "$image"
+          sudo chown "$USER" /dev/kvm
+          echo no | avdmanager create avd --name latchpin-ci --package "$image"
+          "$ANDROID_HOME/emulator/emulator" -avd latchpin-ci -port 5582 -accel on \
+            -no-window -no-audio -camera-front none -camera-back none \
+            -gpu swiftshader -no-snapshot -no-boot-anim > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in {1..120}; do
+            kill -0 "$pid" || { tail -80 "$RUNNER_TEMP/emulator.log"; exit 1; }
+            if [[ "$(adb -s emulator-5582 shell getprop sys.boot_completed 2>/dev/null)" == 1 ]]; then
+              python3 -B .github/device_suite.py emulator-5582
+              exit 0
+            fi
+            sleep 2
+          done
+          tail -80 "$RUNNER_TEMP/emulator.log"
+          exit 1
       - uses: actions/upload-artifact@v4
         with:
           name: latchpin-debug
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: latchpin-unsigned
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: latchpin-coverage
-          path: app/build/reports/jacoco/debugCoverage/
+          name: latchpin-checks
+          path: |
+            app/build/reports/jacoco/debugCoverage/
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/reports/lint-results-debug.*
+            app/build/reports/device-suite.txt

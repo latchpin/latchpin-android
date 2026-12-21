@@ -125,7 +125,7 @@ class MonitorServiceTest {
     private fun assertOff() {
         assertFalse(app.status.value.running)
         assertTrue(shadowOf(service).isStoppedBySelf)
-        assertTrue(notifications.activeNotifications.isEmpty())
+        assertEquals(emptyList<Int>(), notifications.activeNotifications.map { it.id })
         assertTrue(sensors.listeners.isEmpty())
     }
 
@@ -178,10 +178,25 @@ class MonitorServiceTest {
         assertTrue(app.status.value.text.contains("Sensors"))
     }
 
-    @Test fun staleReadings() {
+    @Test fun delayedCountdownCannotArmWithStaleCalibration() {
+        command()
+        tick(3000)
+        repeat(10) { sample(10f); tick(20) }
+        ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(6))
+        looper.idle()
+        assertTrue(app.status.value.text.contains("No usable readings"))
+        assertFalse(app.status.value.running)
+        assertTrue(notifications.activeNotifications.none { it.id == 1 })
+    }
+
+    @Test fun staleMotionRecoversInTheSameSession() {
         arm()
-        tick(4000)
-        assertOff()
+        tick(5000)
+        assertTrue(app.status.value.running)
+        assertTrue(rows(2).first().details!!.contains("Accelerometer"))
+        repeat(12) { sample(10f); tick() }
+        assertTrue(rows(3).first().details!!.contains("restored"))
+        command(MonitorService.STOP)
     }
 
     @Test fun unexpectedDestruction() {
@@ -375,7 +390,7 @@ class MonitorServiceTest {
         shadowOf(app).grantPermissions("android.permission.RECORD_AUDIO")
         ShadowAudioRecord.setSource(object : ShadowAudioRecord.AudioRecordSource {
             override fun readInShortArray(data: ShortArray, offset: Int, size: Int, blocking: Boolean): Int {
-                if (amplitude < 0) return -1
+                if (amplitude < 0) return amplitude
                 data.fill(amplitude.toShort())
                 return size
             }
@@ -441,7 +456,7 @@ class MonitorServiceTest {
     }
 
     @Test fun cameraCannotRemainArmedWithoutFrames() {
-        val provider = mock(ProcessCameraProvider::class.java)
+        val provider = mock(ProcessCameraProvider::class.java, RETURNS_DEEP_STUBS)
         service.cameraProvider = { CallbackToFutureAdapter.getFuture { it.set(provider); "no frames" } }
         shadowOf(app).grantPermissions("android.permission.CAMERA")
         service.onStartCommand(Intent(MonitorService.START).putExtra("lens", "FRONT"), 0, 1)
@@ -472,7 +487,7 @@ class MonitorServiceTest {
     }
 
     @Test fun rearCameraChangesProduceLocalEventsAndReleaseFrames() {
-        val provider = mock(ProcessCameraProvider::class.java)
+        val provider = mock(ProcessCameraProvider::class.java, RETURNS_DEEP_STUBS)
         service.cameraProvider = { CallbackToFutureAdapter.getFuture { it.set(provider); "ready" } }
         shadowOf(app).grantPermissions("android.permission.CAMERA")
         service.onStartCommand(Intent(MonitorService.START).putExtra("lens", "REAR"), 0, 1)
@@ -518,15 +533,23 @@ class MonitorServiceTest {
         assertEquals(Kind.UNAVAILABLE, rows(2).first().kind)
     }
 
-    @Test fun micLosingSignalMidSessionStopsEvenWithValidMotion() {
+    @Test fun micLosingSignalDoesNotStopMotion() {
         micSession()
         tick(3000)
         repeat(10) { sample(10f); tick(20) }
         tick(2000)
         amplitude = 0
-        repeat(6) { sample(10f); tick() }
-        assertOff()
-        assertTrue(app.status.value.text.contains("microphone"))
+        repeat(8) { sample(10f); tick() }
+        assertTrue(app.status.value.running)
+        assertTrue(rows(2).first().details!!.contains("Microphone"))
+        amplitude = 100
+        repeat(12) { sample(10f); tick() }
+        assertTrue(rows(3).first().details!!.contains("restored"))
+        amplitude = -1
+        tick()
+        assertTrue(app.status.value.running)
+        assertTrue(rows(4).first().details!!.contains("Microphone"))
+        command(MonitorService.STOP)
     }
 
     @Test fun closingAnUnstartedRecorderIsSafe() {
@@ -582,8 +605,10 @@ class MonitorServiceTest {
         assertOff()
         assertEquals(Kind.UNAVAILABLE, rows(2).first().kind)
     }
+    private val cameraState = androidx.lifecycle.MutableLiveData<androidx.camera.core.CameraState>()
     private fun pair(supported: Boolean = true, reject: Boolean = false, threshold: Int? = null): ProcessCameraProvider {
         fun info(facing: Int, selector: CameraSelector) = mock(androidx.camera.core.CameraInfo::class.java).also {
+            `when`(it.cameraState).thenReturn(cameraState)
             `when`(it.lensFacing).thenReturn(facing)
             `when`(it.cameraSelector).thenReturn(selector)
         }
@@ -619,7 +644,7 @@ class MonitorServiceTest {
 
     @Suppress("UNCHECKED_CAST")
     private fun feeds(provider: ProcessCameraProvider): Map<CameraSelector, ImageAnalysis.Analyzer> {
-        val bind = mockingDetails(provider).invocations.single { it.method.name == "bindToLifecycle" }
+        val bind = mockingDetails(provider).invocations.last { it.method.name == "bindToLifecycle" }
         val configs = bind.arguments.single() as List<androidx.camera.core.ConcurrentCamera.SingleCameraConfig>
         return configs.associate {
             it.cameraSelector to ReflectionHelpers.getField(it.useCaseGroup.useCases.single(), "mSubscribedAnalyzer")
@@ -1062,7 +1087,7 @@ class MonitorServiceTest {
         arm()
         val job=Delivery(23,Target.LOCAL,"old",Kind.MOTION)
         val disk=mock(Timeline::class.java)
-        `when`(disk.delivery(job.ticket)).thenThrow(android.database.sqlite.SQLiteFullException())
+        `when`(disk.pendingEvent(job.ticket)).thenThrow(android.database.sqlite.SQLiteFullException())
         app.alerts.deliver(disk,job)
         runBlocking { withTimeout(5000) {
             while (!app.failed || notifications.activeNotifications.none { it.tag=="latchpin-event-0" }) {
@@ -1114,7 +1139,7 @@ class MonitorServiceTest {
         arm()
         val job=Delivery(23,Target.LOCAL,"old",Kind.MOTION)
         val disk=mock(Timeline::class.java)
-        `when`(disk.delivery(job.ticket)).thenThrow(android.database.sqlite.SQLiteDatabaseLockedException())
+        `when`(disk.pendingEvent(job.ticket)).thenThrow(android.database.sqlite.SQLiteDatabaseLockedException())
         app.alerts.deliver(disk,job)
         val barrier=java.util.concurrent.CountDownLatch(1)
         app.write { barrier.countDown() }
@@ -1156,5 +1181,361 @@ class MonitorServiceTest {
             }
         } }
         assertTrue(app.failed)
+    }
+
+    @Test fun stalledFrontCameraLeavesRearAlertsAndHeartbeatRunning() {
+        app.alerts.save(mapOf(Target.LOCAL to Route(true,heartbeat=true,minutes=1,beatPhotos=true)))
+        val cameras = feeds(pair())
+        val front = cameras.getValue(CameraSelector.DEFAULT_FRONT_CAMERA)
+        val rear = cameras.getValue(CameraSelector.DEFAULT_BACK_CAMERA)
+        app.live.visible = true
+        tick(3000)
+        repeat(10) { sample(10f); tick(20) }
+        repeat(6) { front.analyze(frame(0)); rear.analyze(frame(100)); tick(250) }
+        tick(300)
+        val session = app.sessionId
+        repeat(62) {
+            sample(10f)
+            rear.analyze(frame(if (it < 10) 100 else 150))
+            tick()
+        }
+        assertTrue(app.status.value.running)
+        assertEquals(session,app.sessionId)
+        assertFalse(app.live.frames.containsKey(Lens.FRONT))
+        assertEquals(setOf(Kind.FRONT_CAMERA), app.status.value.unavailable)
+        val notice = notifications.activeNotifications.single { it.id == 1 }.notification
+        assertTrue(notice.extras.getString(Notification.EXTRA_TEXT)!!.contains("Front camera unavailable"))
+        val log = rows(6)
+        assertEquals(listOf("PULSE_REAR","HEARTBEAT","REAR_CAMERA","SIGNAL","ARMED","START"),log.map { it.kind.name })
+        assertTrue(log[1].details!!.contains("Front camera unavailable"))
+        assertTrue(log[3].message().contains("Front camera unavailable"))
+        repeat(12) {
+            sample(10f)
+            rear.analyze(frame(150))
+            front.analyze(frame(180))
+            tick()
+        }
+        assertTrue(rows(7).first().details!!.contains("restored"))
+        front.analyze(frame(30))
+        command(MonitorService.STOP)
+        assertEquals(listOf("STOP","FRONT_CAMERA","SIGNAL"), rows(9).take(3).map { it.kind.name })
+        assertEquals(2,finishedAlerts(8).count { it.kind.name == "SIGNAL" })
+        assertFalse(app.status.value.running)
+        assertTrue(notifications.activeNotifications.none { it.id == 1 })
+        assertTrue(sensors.listeners.isEmpty())
+    }
+
+    @Test fun providerOutageReportsBothLensesAndRestoresThemIndependently() {
+        val cameras = feeds(pair())
+        tick(3000)
+        repeat(10) { sample(10f); tick(20) }
+        repeat(6) { cameras.values.forEach { it.analyze(frame(80)) }; tick(250) }
+        tick(300)
+        val id = app.sessionId
+        repeat(7) { sample(10f); tick() }
+        assertEquals(setOf(Kind.FRONT_CAMERA, Kind.REAR_CAMERA), app.status.value.unavailable)
+        sample(14f)
+        tick(20)
+        sample(14f)
+        assertEquals(Kind.MOTION, rows(4).first().kind)
+        repeat(12) { sample(10f); cameras.getValue(CameraSelector.DEFAULT_BACK_CAMERA).analyze(frame(100)); tick() }
+        assertEquals(setOf(Kind.FRONT_CAMERA), app.status.value.unavailable)
+        repeat(12) { sample(10f); cameras.values.forEach { it.analyze(frame(100)) }; tick() }
+        assertTrue(app.status.value.unavailable.isEmpty())
+        assertEquals(id,app.sessionId)
+        command(MonitorService.STOP)
+        assertEquals(listOf("Front camera unavailable", "Rear camera unavailable",
+            "Rear camera restored", "Front camera restored"),
+            rows(7).asReversed().filter { it.kind == Kind.SIGNAL }.map { it.details })
+    }
+
+    @Test fun malformedFrameAndMultipleOutagesLeavePowerMonitoringAndStopAvailable() {
+        val cameras = feeds(pair())
+        tick(3000)
+        repeat(10) { sample(10f); tick(20) }
+        repeat(6) { cameras.values.forEach { it.analyze(frame(80)) }; tick(250) }
+        tick(300)
+        val bad = mock(ImageProxy::class.java)
+        `when`(bad.planes).thenReturn(emptyArray())
+        repeat(3) { cameras.getValue(CameraSelector.DEFAULT_BACK_CAMERA).analyze(bad); tick(250) }
+        verify(bad,times(3)).close()
+        assertTrue(rows(2).first().details!!.contains("Rear camera unavailable"))
+        tick(9000)
+        assertTrue(app.status.value.running)
+        app.sendBroadcast(Intent(Intent.ACTION_POWER_DISCONNECTED))
+        looper.idle()
+        assertEquals(Kind.POWER_DISCONNECTED,rows(5).first().kind)
+        assertEquals(3,rows(5).count { it.kind == Kind.SIGNAL })
+        command(MonitorService.STOP)
+        assertFalse(app.status.value.running)
+        assertTrue(notifications.activeNotifications.none { it.id == 1 })
+        assertTrue(sensors.listeners.isEmpty())
+    }
+
+    @Test fun liveMicContinuesWhileMotionIsStale() {
+        amplitude = 100
+        micSession()
+        tick(3000)
+        repeat(10) { sample(10f); tick(20) }
+        tick(7000)
+        assertEquals(setOf(Kind.MOTION), app.status.value.unavailable)
+        assertTrue(app.status.value.running)
+        assertTrue(notifications.activeNotifications.single { it.id == 1 }.notification
+            .extras.getString(Notification.EXTRA_TEXT)!!.contains("Microphone"))
+        amplitude = 8000
+        tick()
+        assertEquals(Kind.AUDIO, rows(3).first().kind)
+        command(MonitorService.STOP)
+    }
+
+    @Test fun failedMicrophoneCannotSupplyHeartbeatAudio() {
+        app.alerts.save(mapOf(Target.LOCAL to Route(true,heartbeat=true,minutes=1,beatAudio=true)))
+        micSession()
+        tick(3000)
+        repeat(10) { sample(10f); tick(20) }
+        tick(1800)
+        amplitude = 0
+        repeat(8) { sample(10f); tick() }
+        amplitude = -1
+        repeat(53) { sample(10f); tick() }
+        assertTrue(app.status.value.running)
+        command(MonitorService.STOP)
+        assertEquals(listOf(Kind.STOP, Kind.HEARTBEAT, Kind.SIGNAL, Kind.ARMED, Kind.START),rows(5).map { it.kind })
+        assertTrue(rows(5)[1].details!!.contains("Microphone unavailable"))
+        finishedAlerts(4)
+    }
+
+    private fun armedPair(provider: ProcessCameraProvider = pair()): Map<CameraSelector,ImageAnalysis.Analyzer> {
+        val cameras = feeds(provider)
+        tick(3000)
+        repeat(10) { sample(10f); tick(20) }
+        repeat(6) { cameras.values.forEach { it.analyze(frame(80)) }; tick(250) }
+        tick(300)
+        return cameras
+    }
+
+    @Test fun suspendDoesNotSendFalseLossAndStillChecksSafety() {
+        arm()
+        tick()
+        ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(30))
+        looper.idle()
+        tick()
+        sample(10f)
+        tick()
+        assertTrue(app.status.value.unavailable.isEmpty())
+        shadowOf(notifications).setNotificationsEnabled(false)
+        ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(6))
+        looper.idle()
+        assertFalse(app.status.value.running)
+        assertEquals(listOf(Kind.UNAVAILABLE,Kind.START),rows(2).map { it.kind })
+    }
+
+    @Test fun previewConversionDoesNotInterruptDetection() {
+        val cameras = armedPair()
+        app.live.visible = true
+        val front = cameras.getValue(CameraSelector.DEFAULT_FRONT_CAMERA)
+        front.analyze(frame(80))
+        tick(250)
+        val broken = frame(180)
+        doThrow(IllegalStateException()).`when`(broken).toBitmap()
+        front.analyze(broken)
+        verify(broken).close()
+        assertTrue(app.live.frames.isEmpty())
+        assertTrue(app.status.value.unavailable.isEmpty())
+        assertEquals(Kind.FRONT_CAMERA, rows(2).first().kind)
+        command(MonitorService.STOP)
+    }
+
+    @Test fun alternatingMalformedFramesDoNotFloodHistory() {
+        val cameras = armedPair()
+        val bad = mock(ImageProxy::class.java)
+        `when`(bad.planes).thenReturn(emptyArray())
+        val good = frame(80)
+        repeat(600) {
+            sample(10f)
+            cameras.getValue(CameraSelector.DEFAULT_FRONT_CAMERA).analyze(if (it % 2 == 0) bad else good)
+            cameras.getValue(CameraSelector.DEFAULT_BACK_CAMERA).analyze(good)
+            tick(200)
+        }
+        command(MonitorService.STOP)
+        assertEquals(listOf(Kind.STOP,Kind.START),rows(2).map { it.kind })
+    }
+
+    @Test fun recoverySettlesBeforeMotionIsReported() {
+        val cameras = armedPair()
+        val front = cameras.getValue(CameraSelector.DEFAULT_FRONT_CAMERA)
+        val rear = cameras.getValue(CameraSelector.DEFAULT_BACK_CAMERA)
+        repeat(8) { sample(10f); rear.analyze(frame(80)); tick() }
+        assertTrue(Kind.FRONT_CAMERA in app.status.value.unavailable)
+        repeat(12) {
+            front.analyze(frame(if(it==0) 0 else if(it==1) 255 else 128))
+            sample(10f)
+            rear.analyze(frame(80))
+            tick()
+        }
+        front.analyze(frame(20))
+        command(MonitorService.STOP)
+        assertEquals(listOf(Kind.STOP,Kind.FRONT_CAMERA,Kind.SIGNAL,Kind.SIGNAL,Kind.START),rows(5).map { it.kind })
+    }
+
+    @Test fun providerRetryStopsAfterThreeFailuresWithoutStoppingPower() {
+        val provider = pair()
+        armedPair(provider)
+        doThrow(IllegalArgumentException()).`when`(provider).bindToLifecycle(anyList())
+        repeat(180) { sample(10f); tick() }
+        verify(provider,times(4)).bindToLifecycle(anyList())
+        assertTrue(app.status.value.running)
+        assertEquals(setOf(Kind.FRONT_CAMERA,Kind.REAR_CAMERA), app.status.value.unavailable)
+        command(MonitorService.STOP)
+        tick(70000)
+        verify(provider,times(4)).bindToLifecycle(anyList())
+    }
+
+    @Test fun deadRecorderIsRecreatedWithinArmedSession() {
+        micSession()
+        tick(3000)
+        repeat(10) { sample(10f); tick(20) }
+        tick(1800)
+        amplitude = -6
+        tick(250)
+        assertTrue(Kind.AUDIO in app.status.value.unavailable)
+        amplitude = 100
+        repeat(25) { sample(10f); tick() }
+        assertTrue(app.status.value.unavailable.isEmpty())
+        assertTrue(rows(3).first().details!!.contains("restored"))
+        command(MonitorService.STOP)
+    }
+
+
+    @Test fun flappingMicReportsInstabilityOnceAndResetsAfterStability() {
+        micSession()
+        tick(3000)
+        repeat(10) { sample(10f); tick(20) }
+        tick(1800)
+        repeat(50) {
+            amplitude = 0
+            repeat(6) { sample(10f); tick() }
+            amplitude = 100
+            repeat(6) { sample(10f); tick() }
+        }
+        repeat(605) { sample(10f); tick() }
+        command(MonitorService.STOP)
+        val details = rows(4).filter { it.kind == Kind.SIGNAL }.map { it.details }
+        assertEquals(1, details.count { it == "Microphone unstable" })
+        assertTrue(details.size <= 5)
+        assertEquals("Microphone restored",details.first())
+    }
+
+    @Test fun persistentLossAfterLateTickStillReportedAndShortBurstsDoNotRestore() {
+        arm()
+        ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(30))
+        looper.idle()
+        tick()
+        assertTrue(app.status.value.unavailable.isEmpty())
+        tick(2000)
+        assertEquals(setOf(Kind.MOTION),app.status.value.unavailable)
+        sample(10f)
+        tick(15000)
+        assertEquals(setOf(Kind.MOTION),app.status.value.unavailable)
+        command(MonitorService.STOP)
+    }
+
+    @Test fun rebindOnlyWhenBothStalledAndNeverAfterPermissionRevocation() {
+        val provider = pair()
+        val rear = armedPair(provider).getValue(CameraSelector.DEFAULT_BACK_CAMERA)
+        repeat(30) { rear.analyze(frame(80)); sample(10f); tick() }
+        verify(provider,times(1)).bindToLifecycle(anyList())
+        repeat(8) { sample(10f); tick() }
+        shadowOf(app).denyPermissions("android.permission.CAMERA")
+        tick(61000)
+        verify(provider,times(1)).bindToLifecycle(anyList())
+        assertFalse(app.status.value.running)
+    }
+
+    @Test fun cameraDisabledSuppressesRebindThenStopDetachesObservers() {
+        val provider = pair()
+        armedPair(provider)
+        val disabled = androidx.camera.core.CameraState.create(androidx.camera.core.CameraState.Type.CLOSED,
+            androidx.camera.core.CameraState.StateError.create(androidx.camera.core.CameraState.ERROR_CAMERA_DISABLED))
+        cameraState.value = androidx.camera.core.CameraState.create(androidx.camera.core.CameraState.Type.CLOSED,
+            androidx.camera.core.CameraState.StateError.create(androidx.camera.core.CameraState.ERROR_CAMERA_FATAL_ERROR))
+        cameraState.value = disabled
+        repeat(40) { sample(10f); tick() }
+        verify(provider,times(1)).bindToLifecycle(anyList())
+        cameraState.value = androidx.camera.core.CameraState.create(androidx.camera.core.CameraState.Type.OPENING)
+        cameraState.value = androidx.camera.core.CameraState.create(androidx.camera.core.CameraState.Type.OPEN)
+        repeat(12) { sample(10f); tick() }
+        verify(provider,times(2)).bindToLifecycle(anyList())
+        command(MonitorService.STOP)
+        assertFalse(cameraState.hasObservers())
+    }
+
+    @Test fun successfulDualRebindIgnoresOldCallbacksAndRelearnsBeforeTriggering() {
+        val provider = pair()
+        val old = armedPair(provider)
+        repeat(17) { sample(10f); tick() }
+        verify(provider,times(2)).bindToLifecycle(anyList())
+        for (analyzer in old.values) analyzer.analyze(frame(160))
+        val resumed = feeds(provider)
+        repeat(12) { sample(10f); resumed.values.forEach { it.analyze(frame(100)) }; tick() }
+        assertTrue(app.status.value.unavailable.isEmpty())
+        resumed.getValue(CameraSelector.DEFAULT_BACK_CAMERA).analyze(frame(190))
+        command(MonitorService.STOP)
+        assertEquals(listOf(Kind.STOP, Kind.REAR_CAMERA, Kind.SIGNAL, Kind.SIGNAL, Kind.SIGNAL,
+            Kind.SIGNAL, Kind.START), rows(7).map { it.kind })
+    }
+
+    @Test fun lateCameraWatchdogDoesNotDeclareLossWhileFramesAreQueued() {
+        val cameras = armedPair()
+        ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(6))
+        looper.idle()
+        sample(10f)
+        cameras.values.forEach { it.analyze(frame(80)) }
+        tick(2000)
+        command(MonitorService.STOP)
+        assertEquals(listOf(Kind.STOP,Kind.START),rows(2).map { it.kind })
+    }
+
+    @Test fun failedRecorderStartupRetriesOnlyWithinBudget() {
+        micSession()
+        tick(3000)
+        repeat(10) { sample(10f); tick(20) }
+        tick(1800)
+        val mic = ReflectionHelpers.getField<SoundMonitor>(service, "sound")
+        assertTrue(mic.stale(SystemClock.elapsedRealtime() + 6000))
+        var count = 0
+        service.startRecorder = { count++; throw IllegalStateException() }
+        amplitude = android.media.AudioRecord.ERROR_DEAD_OBJECT
+        repeat(150) { sample(10f); tick() }
+        assertEquals(3,count)
+        assertEquals(setOf(Kind.AUDIO), app.status.value.unavailable)
+        command(MonitorService.STOP)
+        assertEquals(listOf(Kind.STOP, Kind.SIGNAL, Kind.START),rows(3).map { it.kind })
+    }
+
+    @Test fun deadRecorderRecoversAfterOneRejectedReopen() {
+        micSession()
+        tick(3000)
+        repeat(10) { sample(10f); tick(20) }
+        tick(1800)
+        val original = service.startRecorder
+        var attempts = 0
+        service.startRecorder = { if (++attempts == 1) error("Busy") else original(it) }
+        amplitude = android.media.AudioRecord.ERROR_DEAD_OBJECT
+        tick(300)
+        amplitude = 100
+        repeat(55) { sample(10f); tick() }
+        assertEquals(2,attempts)
+        assertTrue(app.status.value.unavailable.isEmpty())
+        command(MonitorService.STOP)
+    }
+
+    @Test fun serviceDestructionExpiresUndeliveredSignals() {
+        arm()
+        val id = app.sessionId!!
+        app.write { enqueue(Entry(id,Kind.SIGNAL,details="Microphone unavailable"),mapOf(Target.LOCAL to "test")) }
+        controller.destroy()
+        assertEquals(Kind.INTERRUPTED,rows(3).first().kind)
+        runBlocking(Dispatchers.IO) { assertTrue(app.timeline.pending().isEmpty()) }
     }
 }

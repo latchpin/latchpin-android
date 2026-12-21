@@ -16,7 +16,7 @@ The status card shows **Not monitoring**, **Setting baseline…** or **Monitorin
 
 ## Reference device
 
-The **Google Pixel 7** is the selected GrapheneOS reference phone. Physical testing is deferred. Use the emulator for development. The project follows the feature map’s launch-version rule for the minimum, [Android 13 (API 33) on Pixel 7](https://support.google.com/pixelphone/answer/7158570?hl=en). It compiles against and targets [Android 17 (API 37)](https://developer.android.com/blog/posts/android-17-qpr-2-is-live-in-aosp). Monitoring uses a visible foreground notification on all supported versions and the [specialUse service type](https://developer.android.com/reference/android/content/pm/ServiceInfo#FOREGROUND_SERVICE_TYPE_SPECIAL_USE) on Android 14 and later.
+The **Google Pixel 7** is the selected GrapheneOS reference phone. Physical smoke checks are separate from automated tests. Use the emulator for development. The project follows the feature map’s launch-version rule for the minimum, [Android 13 (API 33) on Pixel 7](https://support.google.com/pixelphone/answer/7158570?hl=en). It compiles against and targets [Android 17 (API 37)](https://developer.android.com/blog/posts/android-17-qpr-2-is-live-in-aosp). Monitoring uses a visible foreground notification on all supported versions and the [specialUse service type](https://developer.android.com/reference/android/content/pm/ServiceInfo#FOREGROUND_SERVICE_TYPE_SPECIAL_USE) on Android 14 and later.
 
 ## Run
 
@@ -28,9 +28,21 @@ Use JDK 21 or newer for Android 17 Robolectric tests. Java source and bytecode r
 ./gradlew installDebug
 ```
 
-Run the last two commands with only the test emulator connected. Development continues on the emulator. Hands-on GrapheneOS checks are deferred until later, including sensor permissions, real motion sensitivity, screen-off reliability and battery drain. Physical-device gates remain open.
+Run the last two commands only with a dedicated test emulator connected. The standard connected task alone omits optional migration and no-lock checks.
 
-The debug workflow builds the APK and test APK and runs JVM checks. Release signing and distribution remain open.
+### Full CI rehearsal
+
+Use a fresh API 37 emulator with no Android screen lock, no installed debug app, cameras disabled and no host audio. Build both APKs first. Replace the emulator serial below with your disposable emulator’s serial.
+
+```sh
+python3 .github/check_version.py
+python3 -B .github/test_device_suite.py
+./gradlew verifyCoverage lintDebug assembleDebug assembleDebugAndroidTest assembleRelease
+python3 .github/check_unsigned_apk.py app/build/outputs/apk/release/app-release-unsigned.apk
+python3 -B .github/device_suite.py emulator-5582
+```
+
+The harness refuses physical devices and existing debug installations. It stages a synthetic database with outstanding WAL writes, a hot rollback journal and the notification grant for the no-lock check. It verifies each instrumentation result, then revokes notification permission. It does not grant camera or microphone access. The full workflow runs on pushes, pull requests and manual dispatch. CI retains the test reports, debug app and unsigned release APK. Production keys stay offline. Physical smoke checks and the maintainer’s extended testing are separate.
 
 ## Optional camera and microphone monitoring
 
@@ -65,11 +77,19 @@ For a margin of 5%, use m = 0.05. Comparisons include equality.
 | Front and rear cameras | Fixed threshold per session. Frame comparisons during arming cannot raise or lower it. | Each [CameraX analysis](https://developer.android.com/media/camera/camerax/analyze) comparison uses 32 × 24 luminance samples at least 200 ms apart. A point changes at a difference of 24 levels or more. Log an event when the fraction of changed points reaches the slider value. At 15%, 115 of 768 points fall short and 116 trigger. At 25%, exactly 192 points trigger. |
 | External power | Connected or disconnected, a binary state | Each plug or unplug during monitoring creates an event. No percentage margin applies. |
 
-Latchpin stops the entire session if readings are insufficient or the computed sound trigger exceeds 0 dBFS. Check access, reduce activity during calibration, or reduce the margin and explicitly start again. The baseline uses transient aggregates. No raw calibration data is written to the database. An opted-in audio window can include countdown audio. Sudden lighting changes, moving the phone, speech or ordinary background fluctuations may cause events. The default is a starting point for testing and has no measured Pixel 7 false-positive rate.
+During arming, Latchpin cancels the countdown if readings are insufficient or the computed sound trigger exceeds 0 dBFS. Check access, reduce activity during calibration, or reduce the margin and explicitly start again. The baseline uses transient aggregates. No raw calibration data is written to the database. An opted-in audio window can include countdown audio. Sudden lighting changes, moving the phone, speech or ordinary background fluctuations may cause events. The default is a starting point for testing and has no measured Pixel 7 false-positive rate.
 
 Each input has an independent three-second cooldown. The timeline stores event kind, session, time, measurement and threshold. Optional alert attachments use a bounded memory cache and may be transmitted to enabled recipients. Each camera keeps a transient comparison grid and, while visible, a thumbnail in memory. The app does not alter OS indicators or privacy switches.
 
-Unavailable hardware, lost permission, a missing notification or a stale input stops the whole session. The watchdog checks once per second while the process runs. It accepts delivered black frames, marks very dark feeds and still rejects zero-energy audio. Missing camera frames or digital silence can produce a no-signal stop. Notification reposting has one tick for asynchronous acknowledgement. Android can kill the process on permission changes, in which case recovery uses the last committed event. No specific cause is inferred from an interruption.
+### Sensor resilience in 0.9.3-dev
+
+Arming still requires every selected input to validate. Once armed, the one-second watchdog checks permission, screen lock and notification visibility before signal handling. A missing required permission, removed lock, failed local log or visibility failure still ends the session. Notification reposting allows one tick for acknowledgement. Android can kill the process on permission changes. Recovery only knows the last committed event.
+
+- After a gap longer than 2.5 seconds between ticks, skip sensor checks for that tick and the next. A reading more than five seconds old on two consecutive timely ticks confirms loss. Zero-energy PCM does not refresh the microphone. Black camera frames remain valid. Three consecutive analyzer failures or a recorder error can confirm loss sooner. A thumbnail conversion failure clears only the thumbnail.
+- Discard stale comparisons and pending photos on loss. Recovery requires ten seconds of readings no more than 2.5 seconds old at each check. Keep warming the comparison grid without publishing motion during this period. See [signal delivery and suppression](notification-hub.md#signal-alerts).
+- The camera group and recorder have independent retry budgets. Delays are 10, 30 and 60 seconds, with three attempts per armed session. Rebind only the selected configuration when all its cameras are stale. A CameraX disabled error blocks retries until an open state. Recreate audio only after ERROR_DEAD_OBJECT. Android controls access. Do not interpret black imagery or silence as proof of a privacy toggle. Stop clears the observers, timers and budgets.
+- Inspect local logcat tags LatchpinCamera and LatchpinAudio for state changes and errors. Logs contain no frames, audio or credentials. A CameraX open state alone does not establish recovery. Verify fresh frames and check the timeline. Physical provider recovery and GrapheneOS privacy behavior remain unverified.
+- Build 14 decodes unknown event kinds as UNKNOWN, preserves their raw database values and skips delivery. Do not downgrade to build 13 after recording a SIGNAL. The older reader lacks this converter.
 
 ### Verification for 0.4-dev
 
@@ -83,8 +103,8 @@ Synthetic inputs cover arming boundaries, delayed samples, noisy motion, amplitu
 
 ### Earlier verification for 0.2-dev
 
-- JVM tests use synthetic frames and PCM to verify measurements, cooldown, missing input, privacy failures, delayed camera setup, frame release and teardown. Android instrumentation tests verify database persistence and interruption recovery for all event types.
-- Android 17 emulator checks used virtual cameras and no host audio. Checked opt-in permissions, camera-only, microphone-only and combined service types, notification labels, background countdown, stop, camera permission revocation and the microphone privacy switch. The switch stopped the combined session. Physical detection accuracy and actual microphone sensitivity cannot be inferred from these runs.
+- JVM tests use synthetic frames and PCM to verify measurements, cooldown, missing input, privacy failures, delayed camera setup, frame release and teardown. Android instrumentation tests cover selected events, encrypted SIGNAL persistence, unknown kinds and interruption recovery.
+- Android 17 emulator checks used virtual cameras and no host audio. Checked opt-in permissions, camera-only, microphone-only and combined service types, notification labels, background countdown, stop, camera permission revocation and the microphone privacy switch. That historical build stopped the combined session. Retest on build 14. Silence alone after arming should now affect only the microphone. Physical detection accuracy and actual microphone sensitivity cannot be inferred from these runs.
 - Pending on Pixel 7 with GrapheneOS: test both lenses and microphone separately and together, watch system privacy indicators, revoke each permission and quick-setting switch during arming and monitoring, and verify resource release on Stop. Measure false triggers, low-light behavior, sound sensitivity, sustained screen-off delivery, battery drain, force-stop and reboot recovery. The earlier 0.1-dev phone smoke test did not cover camera or audio. Its screen-off result was inconclusive.
 - The stage 4 media capture gate remains open. Saving encrypted stills or clips, a viewer, consent policy and retention decisions are outside this monitoring build.
 
@@ -111,12 +131,12 @@ While monitoring is off, open **Settings** and tap **Battery guidance** to see w
 
 4. Leave the app and repeat after cooldown. Return to see the same session. Stop from the app or notification. Verify that the monitoring notification disappears and motion no longer adds entries. Repeat Stop during countdown.
 5. Start again, wait for Monitoring, then force-stop or reboot. Reopen the app. Expect Off and one “Monitoring ended unexpectedly” entry. Its time is when the interruption was detected. The log cannot distinguish reboot from process death. Relaunching should not duplicate it.
-6. Test denied Sensors access, zeroed readings and notification dismissal. Expect missing sensors or blocked notifications to prevent or end monitoring. A dismissed notification should reappear or monitoring should stop. Remove the screen lock during a disposable session and verify capture ends. Repeat with the screen off and battery optimisation enabled. There is no wake lock. Sensor delivery while asleep and long-term battery use require real-device testing.
+6. Test denied Sensors access, zeroed readings and notification dismissal. Expect missing sensors to prevent arming. After arming, stale readings should isolate that input. Blocked notifications must prevent or end monitoring. A dismissed notification should reappear or monitoring should stop. Remove the screen lock during a disposable session and verify capture ends. Repeat with the screen off and battery optimisation enabled. There is no wake lock. Sensor delivery while asleep and long-term battery use require real-device testing.
 
 ## Boundaries
 
 - Only the launcher is exported. The private specialUse foreground service starts from a visible user action, returns START_NOT_STICKY and has no boot receiver or scheduled restart. The app declares INTERNET for opt-in remote alerts. No cleartext HTTP or external media files. Camera and microphone hardware are optional.
-- Room stores session identifiers, timestamps, event kinds, battery percentages, measurements and thresholds in the app-private credential-protected database. Backups are disabled and database transfer is excluded. The latest 200 rows are displayed. SQLCipher encrypts the history and queue. Automatic expiry is optional. See [migration and review notes](claude-review-0.9.1.md). Remote configurations use Android Keystore. Use test data only.
+- Room stores session identifiers, timestamps, event kinds, battery percentages, measurements and thresholds in the app-private credential-protected database. Backups are disabled and database transfer is excluded. The latest 200 rows are displayed. SQLCipher encrypts the history and queue. Automatic expiry is optional. See [migration and recovery notes](claude-review-0.9.2.md). Remote configurations use Android Keystore. Use test data only.
 - The app serialises writes and checks the last committed entry once per process. Abrupt termination can lose pending writes. A kill before the start row commits leaves no interruption marker.
 - Sensor availability and notification presence are checked every second while the process can run. This cannot guarantee uninterrupted coverage or visibility across OS suspension or system controls.
 

@@ -10,7 +10,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 
 enum class Kind { START, MOTION, STOP, INTERRUPTED, UNAVAILABLE, POWER_CONNECTED, POWER_DISCONNECTED, AUDIO, CAMERA, FRONT_CAMERA, REAR_CAMERA, ARMED, HEARTBEAT,
-    INTERNET_LOST, INTERNET_RESTORED, PULSE_AUDIO, PULSE_FRONT, PULSE_REAR }
+    INTERNET_LOST, INTERNET_RESTORED, PULSE_AUDIO, PULSE_FRONT, PULSE_REAR, SIGNAL, UNKNOWN }
+
+// Leave future values intact on disk. Older clients may read them, never forward them.
+class EventKinds {
+    @TypeConverter fun encode(kind: Kind): String = kind.name
+    @TypeConverter fun decode(value: String): Kind =
+        Kind.entries.firstOrNull { it.name == value } ?: Kind.UNKNOWN
+}
 
 @Entity
 data class Entry(
@@ -25,7 +32,7 @@ data class Entry(
 )
 
 fun interruption(last: Entry?): Entry? = when (last?.kind) {
-    Kind.INTERNET_LOST, Kind.INTERNET_RESTORED, Kind.PULSE_AUDIO, Kind.PULSE_FRONT, Kind.PULSE_REAR,
+    Kind.UNKNOWN, Kind.SIGNAL, Kind.INTERNET_LOST, Kind.INTERNET_RESTORED, Kind.PULSE_AUDIO, Kind.PULSE_FRONT, Kind.PULSE_REAR,
     Kind.START, Kind.ARMED, Kind.HEARTBEAT, Kind.MOTION, Kind.POWER_CONNECTED, Kind.POWER_DISCONNECTED, Kind.AUDIO, Kind.CAMERA, Kind.FRONT_CAMERA, Kind.REAR_CAMERA -> Entry(last.session, Kind.INTERRUPTED)
     else -> null
 }
@@ -35,6 +42,25 @@ abstract class Timeline {
     @Insert abstract fun append(entry: Entry): Long
     @Insert abstract fun queue(jobs: List<Delivery>)
     @Update abstract fun update(job: Delivery)
+    // Do not resurrect a superseded job when an in-flight request finishes late.
+    @Query("""UPDATE Delivery SET state = :state WHERE ticket = :ticket
+        AND state IN ('Queued','Retry','Failed')""")
+    abstract fun complete(ticket: String, state: String): Int
+
+    @Query("""UPDATE Delivery SET state = 'Expired'
+        WHERE kind = 'SIGNAL' AND state IN ('Queued','Retry','Failed')
+        AND entryId IN (SELECT id FROM Entry WHERE session = :session
+        AND (:prefix IS NULL OR substr(details,1,length(:prefix)) = :prefix))""")
+    abstract fun expireSignals(session: String, prefix: String?)
+
+    @Query("""UPDATE Delivery SET state = 'Expired'
+        WHERE kind = 'SIGNAL' AND state IN ('Queued','Retry','Failed')""")
+    abstract fun expirePastSignals()
+    // A timer can outlive an expired receipt. Read the event and check eligibility together.
+    @Query("""SELECT e.* FROM Entry e JOIN Delivery d ON e.id = d.entryId
+        WHERE d.ticket = :ticket AND d.state IN ('Queued','Retry','Failed')""")
+    abstract fun pendingEvent(ticket: String): Entry?
+
     @Query("SELECT * FROM Delivery WHERE ticket = :ticket")
     abstract fun delivery(ticket: String): Delivery
     @Query("SELECT * FROM Delivery WHERE state IN ('Queued','Retry','Failed') ORDER BY entryId")
@@ -46,6 +72,9 @@ abstract class Timeline {
 
     @Transaction
     open fun enqueue(event: Entry, plan: Map<Target, String>): List<Delivery> {
+        // SIGNAL details have a stable input name followed by a one-word state.
+        if (event.kind == Kind.SIGNAL) expireSignals(event.session, event.details.orEmpty().substringBeforeLast(" ") + " ")
+        if (event.kind in setOf(Kind.STOP, Kind.UNAVAILABLE, Kind.INTERRUPTED)) expireSignals(event.session, null)
         val id = append(event)
         val jobs = plan.map { (target, revision) -> Delivery(id, target, revision, event.kind) }
         queue(jobs)
@@ -84,10 +113,12 @@ abstract class Timeline {
 
     @Transaction
     open fun recover() {
+        expirePastSignals()
         interruption(latest())?.let { append(it) }
     }
 }
 
+@TypeConverters(EventKinds::class)
 @Database(entities = [Entry::class, Delivery::class], version = 4,
     autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)])
 abstract class EventDatabase : RoomDatabase() {
@@ -98,7 +129,7 @@ data class SoundGuide(val baseline: Float, val trigger: Float)
 
 data class Status(val text: String = "Off", val running: Boolean = false, val inputs: Inputs = Inputs(),
     val calibration: String = "", val soundGuide: SoundGuide? = null, val startedAt: Long = 0L,
-    val elapsedBase: Long = 0L)
+    val elapsedBase: Long = 0L, val unavailable: Set<Kind> = emptySet())
 
 @OptIn(ExperimentalCoroutinesApi::class)
 open class Latchpin : Application() {

@@ -1,0 +1,43 @@
+"""Regression tests for the device test harness. No device or credentials required."""
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+import device_suite as suite
+
+
+class DeviceSuiteTest(unittest.TestCase):
+    def test_rejects_physical_or_ambiguous_targets(self):
+        for serial in ("", "usb", "emulator-5554 extra", "localhost:5555"):
+            with self.assertRaises(ValueError):
+                suite.check_serial(serial)
+        suite.check_serial("emulator-5582")
+
+    def test_instrumentation_must_actually_complete(self):
+        expected = {"Example#first", "Example#second"}
+        ok = "".join(f"INSTRUMENTATION_STATUS: class=Example\nINSTRUMENTATION_STATUS: test={name}\n"
+                     "INSTRUMENTATION_STATUS_CODE: 0\n" for name in ("first", "second"))
+        ok += "OK (2 tests)\nINSTRUMENTATION_CODE: -1\n"
+        suite.verify(ok, expected)
+        for bad in ("", "OK (2 tests)", ok.replace("second", "first"), ok.replace("CODE: 0", "CODE: -3"),
+                    ok.replace("CODE: 0", "CODE: -2"), ok.replace("CODE: -1", "CODE: 0")):
+            with self.assertRaises(ValueError):
+                suite.verify(bad, expected)
+
+    def test_fixtures_exercise_wal_and_actual_rollback(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            suite.fixtures(root)
+            self.assertGreater((root / "events.db-wal").stat().st_size, 32)
+            with sqlite3.connect(root / "events.db") as db:
+                self.assertEqual(513, db.execute("SELECT count(*) FROM Entry").fetchone()[0])
+                self.assertEqual(384, db.execute("SELECT count(*) FROM Delivery WHERE state!='Posted'").fetchone()[0])
+            self.assertIn(b"B" * 3000, (root / "fixture-hot").read_bytes())
+            self.assertEqual(bytes.fromhex("d9d505f920a163d7"), (root / "fixture-hot-journal").read_bytes()[:8])
+            with sqlite3.connect(root / "fixture-hot") as db:
+                self.assertEqual(100, db.execute("SELECT count(*) FROM Entry WHERE session=?", ("A"*3000,)).fetchone()[0])
+
+
+if __name__ == "__main__":
+    unittest.main()
