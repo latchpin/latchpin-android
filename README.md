@@ -4,6 +4,7 @@
 
 [![Build passing or failing on main](https://github.com/latchpin/latchpin-android/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/latchpin/latchpin-android/actions/workflows/build.yml?query=branch%3Amain)
 [![Tests passing or failing on main](https://github.com/latchpin/latchpin-android/actions/workflows/android.yml/badge.svg?branch=main)](https://github.com/latchpin/latchpin-android/actions/workflows/android.yml?query=branch%3Amain)
+[![F-Droid Verification](https://github.com/latchpin/latchpin-android/actions/workflows/fdroid.yml/badge.svg?branch=main)](https://github.com/latchpin/latchpin-android/actions/workflows/fdroid.yml?query=branch%3Amain)
 [![Code coverage](.github/coverage.svg)](docs/development.md#coverage-badge)
 
 **Turn a spare Android phone into a motion, sound, and power monitor.**
@@ -93,4 +94,4 @@ Open the project in Android Studio with JDK 21, Android SDK Platform 37.0, and B
 
 You'll find the app at `app/build/outputs/apk/debug/app-debug.apk`. Debug and release builds have separate settings, permissions, and event logs.
 
-For build checks, sensor calculations, and device tests, see the [developer guide](docs/development.md). See the proposed [roadmap to 1.0](docs/roadmap.md). The [original feature map](docs/haven-feature-map.txt) describes the inspiration from Haven and the longer-term plans. Latchpin’s original code is licensed under [GPL-3.0-only](LICENSE). See [dependency and asset notices](docs/dependencies.md).
+For build checks, sensor calculations, and device tests, see the [developer guide](docs/development.md). See the proposed [roadmap to 1.0](docs/roadmap.md). The [original feature map](docs/haven-feature-map.txt) describes the inspiration from Haven and the longer-term plans. Latchpin’s original code and artwork are licensed under [GPL-3.0-only](LICENSE). See [dependency and asset notices](docs/dependencies.md).

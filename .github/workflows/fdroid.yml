@@ -1,0 +1,50 @@
+name: F-Droid Verification
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  release:
+    types: [published]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-37.0 build-tools;36.0.0'
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Assemble unsigned release
+        run: ./gradlew assembleRelease
+      - name: Run F-Droid checks
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          PUBLISHED: ${{ github.event_name == 'release' }}
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/build-tools/36.0.0:$PATH"
+          python3 -B .github/test_verify_fdroid.py
+          python3 -m venv "$RUNNER_TEMP/fdroid"
+          python="$RUNNER_TEMP/fdroid/bin/python"
+          "$python" -m pip install fdroidserver==2.4.6
+          release=app/build/outputs/apk/release
+          args=()
+          if [[ "$PUBLISHED" == true ]]; then
+            version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["elements"][0]["versionName"])' "$release/output-metadata.json")
+            [[ "$TAG" == "v$version" && "$version" =~ ^[0-9][a-zA-Z0-9._+-]*$ ]] || exit 1
+            curl --proto '=https' -fsSL --retry 3 \
+              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/Latchpin-$version.apk" \
+              -o "$RUNNER_TEMP/signed.apk"
+            args=(--signed "$RUNNER_TEMP/signed.apk")
+          fi
+          "$python" .github/verify_fdroid.py "$release/app-release-unsigned.apk" "${args[@]}"

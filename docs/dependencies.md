@@ -1,6 +1,21 @@
 # Latchpin native dependency review
 
-Original application code is [GPL-3.0-only](../LICENSE). Dependencies, fonts and artwork retain their respective terms. The code license does not grant trademark rights. See [bundled notices](../app/src/main/assets/licenses/) or Settings → Privacy policy → Open-source licenses.
+Original application code is [GPL-3.0-only](../LICENSE). The project owner confirms ownership of the Pulse clasp artwork. The Latchpin logo, outlined wordmark, launcher artwork and project icons are also licensed under [GPL-3.0-only](../LICENSE). No trademark rights are granted. Dependencies and fonts retain their respective terms. See [bundled notices](../app/src/main/assets/licenses/) or Settings → Privacy policy → Open-source licenses.
+
+## RC1 provenance review
+
+Reviewed [v1.0.0-rc1](https://github.com/latchpin/latchpin-android/tree/v1.0.0-rc1), build 16. The signed APK checked locally had SHA-256 `96f493b7e85913d0a76e8010d2f358af91769171c4e27cdf495ab153f78ba5b1`.
+
+* [Runtime inventory](rc1-runtime.csv) lists all 60 AARs and 17 JARs resolved offline for `releaseRuntimeClasspath`, their local SHA-256 digests and Maven license declarations. This excludes platforms without artifacts, build plugins and test dependencies. It describes build inputs. Shrinking and packaging can remove code.
+* The two Google artifacts inherit Apache-2.0 from `auto-parent:7` via `auto-value-parent:1.6.3` and `guava-parent:26.0-android`. SQLCipher gives a license URL. CameraX lists both Apache and BSD. No proprietary runtime SDK was identified.
+* All 24 shared objects in the signed APK matched their AAR entries byte for byte across the five native inputs below. The five archive hashes matched this inventory. All seven license assets matched the tagged source. These checks establish local lineage only.
+* **Attribution correction after RC1.** The [CameraX 1.5.3 POM](https://dl.google.com/dl/android/maven2/androidx/camera/camera-core/1.5.3/camera-core-1.5.3.pom) identifies libyuv. The [image processing build](https://github.com/androidx/androidx/blob/androidx-main/camera/camera-core/src/main/cpp/CMakeLists.txt) links it. The [BSD notice](https://chromium.googlesource.com/libyuv/libyuv/+/refs/heads/main/LICENSE) was missing from RC1's license assets. The full text is now in Native-notices.txt for subsequent builds. CI checks the copyright line. Supply the notice alongside any further RC1 distribution. The published binary remains unchanged.
+
+### Artwork and fonts
+
+Compared the supplied Latchpin Pulse clasp kit as data. The repository's 512 px PNG matches the kit's store icon exactly. All 16 supplied drawable vectors match the kit's path geometry, including the notification mark and wordmark. The additional overflow icon is three squares defined in XML. Adaptive icon wrappers reference the project vectors. The kit contained no standalone art license. The ownership confirmation and grant above cover the project artwork.
+
+The five bundled Latin-subset TTFs matched the kit except for font modification timestamps and associated checksum fields. All five matched the signed APK exactly. Both copyright and [SIL OFL 1.1](https://openfontlicense.org/open-font-license-official-text/) files match the kit and ship offline. Neither supplied copyright header specifies a reserved font name. Keep the fonts under OFL. The original subsetting recipe was unavailable.
 
 ## Build inputs
 
@@ -11,7 +26,7 @@ Native dependency inventory below records the local AAR SHA-256 values for compa
 * `net.zetetic:sqlcipher-android:4.22.0` — [Android sources](https://github.com/sqlcipher/sqlcipher-android/tree/v4.22.0) at 3645fc3dd799365fffa611a16132887f479a0631 and [SQLCipher Community](https://github.com/sqlcipher/sqlcipher/tree/v4.22.0). Retain both BSD-style [notices](https://www.zetetic.net/sqlcipher/license/). AAR `a3e7a7b853436fb00114b27e3e61724b1fe8dc67a03cdc24f62047d235839615`.
 * `org.matrix.rustcomponents:crypto-android:26.12.17` — [Kotlin bindings](https://github.com/matrix-org/matrix-rust-components-kotlin/tree/crypto-v26.12.17) at 8c5d81f9e68fe552b3d4fe995af5569d7c0debf3 reference this [Rust SDK revision](https://github.com/matrix-org/matrix-rust-sdk/tree/997dd25af8db25ae7464a55f9bef20052bfb8185). Apache-2.0. AAR `2ea9266faf0903113542ad418860ad3011b240bfff2ff25a9782fe534523b252`.
 * `net.java.dev.jna:jna:5.18.1` — [JNA](https://github.com/java-native-access/jna/tree/5.18.1) offers Apache-2.0 or LGPL. Use Apache-2.0 here. AAR `7f053e3ec99e14dd71259c82c1c8a02738d64a13c31226b2acc170f3060951e0`.
-* Space Grotesk and JetBrains Mono retain their SIL Open Font License texts. Confirm redistribution rights for the supplied Pulse clasp artwork before submission.
+* Space Grotesk and JetBrains Mono retain their SIL Open Font License texts. See the artwork grant above.
 
 ## RC1 native library inventory
 
@@ -26,7 +41,7 @@ SQLCipher supplies `libsqlcipher.so`, Matrix Rust supplies `libmatrix_sdk_crypto
 
 ## Before F-Droid submission
 
-The review found no obvious license conflict with the new dependency. Check the [inclusion policy](https://f-droid.org/docs/Inclusion_Policy/), repeat the F-Droid scans and independent clean build from the public tag. Review embedded Rust, crypto, AndroidX and other native components for additional attribution or source requirements. Preserve corresponding source for distributed versions. Validate repository tooling and any applicable service disclosures. A successful local unsigned build does not establish F-Droid acceptance or reproducibility. Keep production signing keys out of CI.
+No incompatible license was identified in the resolved runtime declarations. Check the [inclusion policy](https://f-droid.org/docs/Inclusion_Policy/), repeat the F-Droid scans and independent clean build from the public tag. Review embedded Rust, crypto, AndroidX and other native components for additional attribution or source requirements. Preserve corresponding source for distributed versions. Validate repository tooling and any applicable service disclosures. A successful local unsigned build does not establish F-Droid acceptance or reproducibility. Keep production signing keys out of CI.
 
 ## 0.9.1 native notices and local checks
 
@@ -34,4 +49,4 @@ The review found no obvious license conflict with the new dependency. Check the 
 
 Identical license texts are grouped. Root license files missing in published crates were supplemented with shared MPL or Apache text where applicable and upstream MIT notices from [Ruma](https://github.com/ruma/ruma/tree/cc0bdeae8043f07d8c2232a4e8a3d6030f3255e1), [decancer](https://github.com/null8626/decancer/tree/46af8e3538b1ac28110278c47abd6be443fa85d0) and [Valuable](https://github.com/tokio-rs/valuable/tree/v0.1.0). The two pinned Git dependencies are [async-compat](https://github.com/element-hq/async-compat/tree/5a27c8b290f1f1dcfc0c4ec22c464e38528aa591) and [const_panic](https://github.com/jplatte/const_panic/tree/e0b317a9a7bde2d48a7d15b6a60d70e4a41d3b5f).
 
-F-Droid Server 2.4.6 was run on a disposable source copy and the unsigned APK. Its source scanner removes the Gradle wrapper in the disposable copy. Use the matching external Gradle 9.4.1 there. A clean rebuild used the same host and cached Maven artifacts. Native AAR rebuilds, exact feature resolution, nested or vendored attribution, redistribution rights and an independent F-Droid infrastructure build remain release checks.
+F-Droid Server 2.4.6 was run on a disposable source copy and the unsigned APK. Its source scanner removes the Gradle wrapper in the disposable copy. Use the matching external Gradle 9.4.1 there. A clean rebuild used the same host and cached Maven artifacts. Exact Rust feature resolution and nested or vendored attribution remain open. Independent native rebuilds would increase confidence. The inclusion policy allows qualifying FLOSS prebuilts from trusted repositories. Confirm acceptance with F-Droid and test an independent infrastructure build.

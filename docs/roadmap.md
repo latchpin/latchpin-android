@@ -84,7 +84,8 @@ The reviewed [commit](https://github.com/latchpin/latchpin-android/commit/0b74d6
 - [ ] Check motion-only suspend and delayed watchdog ticks, real provider or recorder failure, notification swipe, lock-screen authenticated Stop and remote signal delivery. Record which hardware failure modes remain unverified. A healthy lens prevents group rebind. A later loss during unstable-alert suppression may appear only in ongoing status and heartbeats.
 - [ ] **R5 · Private reporting.** Establish and verify a confidential reporting route, then update [security guidance](../SECURITY.md). Keep public GitHub Issues for non-sensitive reports.
 - [ ] Confirm the model names, responsibilities and human acceptance testing described in [AI usage](../AI_USAGE.md).
-- [ ] Complete [dependency and artwork review](dependencies.md), including native source provenance and notices for SQLCipher, Matrix Rust and JNA, and confirm branding rights.
+- [x] [Review RC1 runtime licenses, native binaries, fonts and artwork](dependencies.md). Record the artwork grant and include the missing libyuv notice in future builds.
+- [ ] Confirm nested native notices and corresponding sources, especially Matrix Rust features, against the final release. Include libyuv attribution alongside any further RC1 distribution.
 - [ ] Prepare public tagged source, descriptions, synthetic screenshots, icon, changelog and F-Droid metadata. Verify an independent F-Droid build from that tag and resolve submission issues.
 - [x] Configure `dev.latchpin.android` and its separate debug ID. Move signing to the private signing-infrastructure repository and rehearse with disposable keys.
 - [ ] Confirm control of `latchpin.dev` before publication. Rehearse offline on Tails, generate the production identity, verify restored backups and publish the certificate fingerprint. Confirm upstream signing with F-Droid and reproduce the tagged APK independently. Keep production keys and signing offline. Pin workflow actions by commit before using CI artifacts for signing.
@@ -92,6 +93,9 @@ The reviewed [commit](https://github.com/latchpin/latchpin-android/commit/0b74d6
 - [ ] Verify the final distribution certificate, fresh installation and subsequent upgrade within `dev.latchpin.android`. Debug and production packages have separate IDs. Review battery guidance, limitations and privacy disclosures before submission.
 
 See [F-Droid inclusion policy](https://f-droid.org/docs/Inclusion_Policy/) and [reproducible builds](https://f-droid.org/en/docs/Reproducible_Builds/).
+
+- [x] Exercise the [local F-Droid checks](development.md#f-droid-checks) and reproduce a disposable alignment-preserving signature. Preserve published RC1 unchanged.
+- [ ] Use a pinned build revision while SHA-256 automatic tag lookup fails. Verify the next developer-signed APK against an independent rebuild before submission.
 
 ## After 1.0
 

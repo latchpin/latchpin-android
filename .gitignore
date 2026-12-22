@@ -48,3 +48,4 @@ google-services.json
 *.pfx
 *.pk8
 *.key
+*.pyc

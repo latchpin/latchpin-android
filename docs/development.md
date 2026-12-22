@@ -24,6 +24,28 @@ The installed package ID and Kotlin namespace have different jobs. Keep Kotlin c
 
 Build verifies the unsigned release package, metadata, alignment and transfer checksum. Maintainers use the separate private `latchpin/signing-infrastructure` repository for offline signing and disposable-key rehearsals. Keep private keys out of this checkout, CI and transfer media.
 
+### F-Droid checks
+
+The [F-Droid Verification workflow](../.github/workflows/fdroid.yml) builds its own unsigned release and scans a temporary archive of the checked-out commit and the unsigned APK on every build. F-Droid's source scanner deletes Gradle wrapper files in that temporary copy. A published release also triggers a comparison against the signed asset named `Latchpin-<version>.apk` on the matching `v<version>` tag. The README badge tracks main branch checks. A green badge does not certify the signed release or indicate acceptance by F-Droid. The workflow has read-only permissions. It never signs an APK.
+
+**Before publishing**, use a clean checkout at the proposed release commit on the build host. Verify the release against the reviewed public signing certificate and the fresh unsigned build. Use Python 3.12 with fdroidserver 2.4.6, Android Build Tools 36.0.0 and the Android SDK. Keep this verification environment off the signing machine.
+
+```bash
+export PATH="$ANDROID_HOME/build-tools/36.0.0:$PATH"
+./gradlew --no-build-cache clean assembleRelease
+APK=app/build/outputs/apk/release/app-release-unsigned.apk
+python3 .github/check_unsigned_apk.py "$APK"
+python3 .github/verify_fdroid.py "$APK" --signed /path/to/Release/Latchpin-VERSION.apk
+```
+
+The comparison requires exactly one Android signer matching the pinned certificate, then calls F-Droid Server's `verify_apks` on temporary copies. The reference certificate fingerprint is the public RC1 leaf fingerprint. Confirm it against your independent Trust backup before relying on it for distribution. Any mismatch is a release blocker. Omitting `--signed` runs only the scans. The publishing workflow is a second check after release and cannot prevent publication.
+
+#### RC1 compatibility results
+
+* F-Droid Server 2.4.6 cloned the SHA-256 repository, listed tags and checked out `v1.0.0-rc1` and the full 64-character commit. GitPython 3.2.1 failed to resolve the reference via `getref` and raised a reference parsing error from `latesttags`. Start with a pinned revision and manual version updates. Recheck automatic updates with F-Droid maintainers before enabling tag discovery.
+* The launcher bundled with 2.4.6 lacks the Gradle 9.4.1 download checksum. The [current buildserver launcher](https://gitlab.com/fdroid/gradlew-fdroid/-/tree/ac23ffb5285c0c0961a677e310dd58ef90531057) fetched the matching Gradle transparency-log entry. With a provisioned 9.4.1 distribution and cached Maven inputs it built the scanned checkout without the project wrapper. The unsigned digest matched CI. An independent F-Droid infrastructure build is still pending.
+* RC1 predates alignment-preserving signing. Its original signature verifies, but F-Droid signature copying fails. Keep RC1 intact. Start developer-signed distribution with a later build that passes this comparison.
+
 ## Run
 
 Use JDK 21 or newer for Android 17 Robolectric tests. Java source and bytecode remain at 17. Install Android SDK platform `platforms;android-37.0` and build tools `36.0.0`. Set ANDROID_HOME or configure the SDK in Android Studio. The wrapper pins Gradle 9.4.1 and its checksum. AGP 9.2 uses built-in Kotlin. Dependencies are pinned in [the catalog](../gradle/libs.versions.toml).

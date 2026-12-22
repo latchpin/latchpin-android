@@ -17,6 +17,10 @@ with zipfile.ZipFile(apk) as package:
     actual = {path for path in package.namelist() if path.startswith("lib/") and path.endswith(".so")}
     if expected != actual:
         sys.exit(f"Native inventory mismatch. Missing {sorted(expected-actual)}, extra {sorted(actual-expected)}")
+    # CameraX links libyuv. Keep the redistribution notice in the APK.
+    notice = package.read("assets/licenses/Native-notices.txt")
+    if b"Copyright 2011 The LibYuv Project Authors." not in notice:
+        sys.exit("Missing CameraX libyuv notice")
     for name in package.namelist():
         if name == "META-INF/version-control-info.textproto":
             sys.exit("Checkout-dependent VCS metadata in release APK")
