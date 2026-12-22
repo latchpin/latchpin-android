@@ -1,5 +1,11 @@
 # Latchpin changelog
 
+## 1.0.0-rc2 · Build 17 · Unreleased
+
+- Added CameraX libyuv and nested Rust dependency attributions to offline licenses.
+- Prepared F-Droid listing metadata, source and APK scans, and signed release verification.
+- Pinned GitHub Actions to specific commits. Monitoring behavior and permissions are unchanged.
+
 ## 1.0.0-rc1 · Build 16
 
 - A leftover file that cannot be deleted no longer blocks access to a verified encrypted history. Latchpin retries cleanup when the history reopens.
@@ -29,11 +35,11 @@
 
 ## 0.9.2-dev · Build 13
 
-Dark camera frames remain usable. Added history switching, safer recovery of interrupted migrations and improved handling of clock changes. See [release notes](docs/release-0.9.2-dev.md).
+Dark camera frames remain usable. Added history switching, safer recovery of interrupted migrations and improved handling of clock changes.
 
 ## 0.9 and 0.9.1-dev
 
-Added encrypted event history and delivery queues, authenticated Stop, configurable retention, onboarding and recovery safeguards. See [release notes](docs/release-0.9.1-dev.md).
+Added encrypted event history and delivery queues, authenticated Stop, configurable retention, onboarding and recovery safeguards.
 
 ## 0.8-dev
 

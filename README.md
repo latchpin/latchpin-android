@@ -5,7 +5,7 @@
 [![Build passing or failing on main](https://github.com/latchpin/latchpin-android/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/latchpin/latchpin-android/actions/workflows/build.yml?query=branch%3Amain)
 [![Tests passing or failing on main](https://github.com/latchpin/latchpin-android/actions/workflows/android.yml/badge.svg?branch=main)](https://github.com/latchpin/latchpin-android/actions/workflows/android.yml?query=branch%3Amain)
 [![F-Droid Verification](https://github.com/latchpin/latchpin-android/actions/workflows/fdroid.yml/badge.svg?branch=main)](https://github.com/latchpin/latchpin-android/actions/workflows/fdroid.yml?query=branch%3Amain)
-[![Code coverage](.github/coverage.svg)](docs/development.md#coverage-badge)
+[![Code coverage](.github/coverage.svg)](CONTRIBUTING.md#checks)
 
 **Turn a spare Android phone into a motion, sound, and power monitor.**
 
@@ -13,7 +13,7 @@ Leave the phone on a desk, plug it in, and start monitoring. If someone picks it
 
 Latchpin works offline on **Android 13 or later** and is designed with GrapheneOS in mind. Camera, microphone, and alerts are all off by default.
 
-> **1.0.0-rc1 · Release candidate**
+> **1.0.0-rc2 · In development**
 >
 > Latchpin is available to [build from source](#build-from-source). We're still testing how reliably it runs with the screen off and how much battery it uses overnight. Don't rely on it as your only alarm.
 
@@ -40,9 +40,9 @@ While monitoring is off, you can adjust sensitivity and choose extra inputs. Bef
 | Camera | Changes between frames. Choose the front camera, rear camera, or both if your phone supports them together. Each event names the camera. |
 | Microphone | Sound above the background level. A live chart shows the last 30 seconds. |
 
-**Dark** means the camera is delivering a very dark image. It can still detect the lights turning on or off. An obstructed lens or system privacy control can look the same. Enabled camera photos can be black. See the [0.9.2 release notes](docs/release-0.9.2-dev.md).
+**Dark** means the camera is delivering a very dark image. It can still detect the lights turning on or off. An obstructed lens or system privacy control can look the same. Enabled camera photos can be black.
 
-**If an input stops responding during monitoring**, Latchpin keeps the session running. It marks that input unavailable, logs the change, and sends a text alert to enabled destinations. Other inputs and heartbeats continue. Latchpin waits for ten seconds of fresh readings before trusting a recovered input. Repeated interruptions produce one **unstable** warning. See [signal alerts and retries](docs/notification-hub.md#signal-alerts).
+**If an input stops responding during monitoring**, Latchpin keeps the session running. It marks that input unavailable, logs the change, and sends a text alert to enabled destinations. Other inputs and heartbeats continue. Latchpin waits for ten seconds of fresh readings before trusting a recovered input. Repeated interruptions produce one **unstable** warning.
 
 During an armed session Latchpin can retry a stalled camera setup or a dead microphone recorder up to three times. If one of two cameras is still working, Latchpin leaves the pair connected. If an input stays unavailable, check access and manually stop and restart when it is safe to do so.
 
@@ -59,10 +59,16 @@ Open **Settings → Notification hub** while monitoring is off. If you use sever
 Turn on **Heartbeat** to receive regular status updates. **Heartbeat photos** and **Heartbeat audio** are separate choices, off by default. They can send a fresh photo from each active camera and the last 30 seconds of microphone audio even when nothing triggered an event. Enable the matching Camera or Sound filter and select the input before starting.
 
 - **Android** shows alerts on the monitoring phone.
-- **Matrix** sends end-to-end encrypted messages and attachments to a verified device. If verification or encryption fails, Matrix delivery stops. [Set up Matrix with Element X](docs/notification-hub.md#matrix-setup).
+- **Matrix** sends end-to-end encrypted messages and attachments to a verified device. If verification or encryption fails, Matrix delivery stops. [Set up Matrix with Element X](#matrix-setup).
 - **ntfy** sends alerts to a topic you choose. The server can read the messages and attachments. Leave ntfy off if you want only encrypted remote alerts.
 
-[See how to configure alerts, attachments, and check-ins](docs/notification-hub.md).
+### Matrix setup
+
+1. Join a private encrypted room with exactly two accounts, a dedicated sender and your recipient. Copy the room ID beginning with `!`.
+2. With monitoring off, open **Notification hub → Matrix → Sign in with matrix.org**. Enter the code from Latchpin at `account.matrix.org`. Check the sender account before granting access.
+3. Return to Latchpin, tap **Use this account**, and enter the room ID and the recipient’s full Matrix ID.
+4. Tap **Discover devices**. Match the device ID to the one in Element X settings. Accept the request on that device and compare all seven emoji in order. Cancel if any differ.
+5. Confirm on both devices, tap **Use verified device**, choose your alerts and tap **Save changes**.
 
 ## What stays on the phone?
 
@@ -94,4 +100,8 @@ Open the project in Android Studio with JDK 21, Android SDK Platform 37.0, and B
 
 You'll find the app at `app/build/outputs/apk/debug/app-debug.apk`. Debug and release builds have separate settings, permissions, and event logs.
 
-For build checks, sensor calculations, and device tests, see the [developer guide](docs/development.md). See the proposed [roadmap to 1.0](docs/roadmap.md). The [original feature map](docs/haven-feature-map.txt) describes the inspiration from Haven and the longer-term plans. Latchpin’s original code and artwork are licensed under [GPL-3.0-only](LICENSE). See [dependency and asset notices](docs/dependencies.md).
+See [Contributing](CONTRIBUTING.md) for build checks and emulator tests.
+
+## License
+
+Latchpin was inspired by Haven. Latchpin’s original code and artwork are licensed under [GPL-3.0-only](LICENSE). This grants no trademark rights. Fonts and third-party components retain their [own licenses](app/src/main/assets/licenses/).

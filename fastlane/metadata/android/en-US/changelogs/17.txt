@@ -1,0 +1,1 @@
+Includes the libyuv license in the offline notices and adds F-Droid verification to the release process.

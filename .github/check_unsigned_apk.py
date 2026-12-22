@@ -8,7 +8,7 @@ apk = pathlib.Path(sys.argv[1])
 with zipfile.ZipFile(apk) as package:
     if len(set(package.namelist())) != len(package.namelist()) or package.testzip() or "AndroidManifest.xml" not in package.namelist():
         sys.exit("Invalid APK")
-    # Keep the universal APK in sync with the native inventory in docs/dependencies.md.
+    # Reject unexpected native libraries and missing ABI variants.
     abis = ("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
     libraries = ("libandroidx.graphics.path.so", "libimage_processing_util_jni.so",
                  "libsurface_util_jni.so", "libjnidispatch.so", "libmatrix_sdk_crypto_ffi.so",
@@ -21,6 +21,10 @@ with zipfile.ZipFile(apk) as package:
     notice = package.read("assets/licenses/Native-notices.txt")
     if b"Copyright 2011 The LibYuv Project Authors." not in notice:
         sys.exit("Missing CameraX libyuv notice")
+    for path in (b"aws-lc/third_party/fiat/LICENSE", b"src/unicode_tables/LICENSE-UNICODE",
+                 b"src/polyfill/once_cell/LICENSE-MIT", b"src/spin/LICENSE"):
+        if path not in notice:
+            sys.exit(f"Missing nested Rust attribution for {path.decode()}")
     for name in package.namelist():
         if name == "META-INF/version-control-info.textproto":
             sys.exit("Checkout-dependent VCS metadata in release APK")

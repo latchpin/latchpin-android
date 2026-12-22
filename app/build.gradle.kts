@@ -13,9 +13,9 @@ android {
         applicationId = "dev.latchpin.android"
         minSdk = 33 // Pixel 7 launch version (Android 13).
         targetSdk = 37
-        versionCode = 16
+        versionCode = 17
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionName = "1.0.0-rc1"
+        versionName = "1.0.0-rc2"
     }
     // JNA also distributes legacy ABIs outside the supported Android device set.
     packaging {

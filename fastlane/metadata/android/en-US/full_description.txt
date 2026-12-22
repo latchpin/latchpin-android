@@ -1,0 +1,10 @@
+Leave a spare phone in a place you want to monitor. Start Latchpin yourself and check the event history when you return. An ongoing notification shows when monitoring is active.
+
+• Detect movement of the phone and changes in power or connectivity.
+• Choose whether to use the microphone or cameras. Both are off by default.
+• Adjust sensitivity, review events locally and set how long to keep them.
+• Use your screen lock or biometrics to protect Stop.
+
+Local monitoring works offline without an account. You can also configure alerts and periodic status updates through Matrix or ntfy. Matrix alerts use end-to-end encryption. Your ntfy server can read messages and attachments. Optional photos and sound clips may contain private information.
+
+Use Latchpin only where you have permission to monitor. Check local recording rules and get any required consent. Battery life, camera combinations and background behavior vary by device.
